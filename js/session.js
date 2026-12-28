@@ -1,14 +1,14 @@
 // Band session: everyone's phone records the same performance, and each one becomes a stem.
 import * as api from './api.js';
 import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, songOptions, go, reload, shareToBand, fmtTime, put, swap, ribbon } from './core.js';
-import { Capture, Take, recordingSupported } from './audio.js';
+import { Capture, Take, recordingSupported, micProblem } from './audio.js';
 import { storeTake } from './takes.js';
 
 const PARTS = ['Vocals', 'Guitar', 'Bass', 'Drums', 'Keys', 'Room'];
 const STATE = { ready: 'Ready', recording: 'Recording', uploading: 'Sending stem…', saved: 'Stem in ✓', failed: 'Didn’t send' };
 
 export function openBandSession(opts = {}) {
-  if (!recordingSupported()) { toast('This browser can’t record. Open Bandroom in Safari or Chrome.', true); return; }
+  if (!recordingSupported()) { toast(micProblem() || 'This browser can’t record. Open Bandroom in Safari or Chrome.', true); return; }
   const mine = S.data.members.find((m) => m.id === S.me.id);
   const capture = new Capture(), levels = [];
   let ses = null, take = null, result = null, phase = 'opening', part = mine?.instrument || '', mainTake = null, closed = false;

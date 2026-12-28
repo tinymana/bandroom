@@ -1,10 +1,10 @@
 // Tools: metronome with tap tempo, tuner, a listener that finds tempo and key, and a key helper.
 import { h, toast, select, seg, local, topBar, fmtBpm, put, swap } from './core.js';
-import { Metronome, Tuner, Listener, micSupported, playTone } from './audio.js';
+import { Metronome, Tuner, Listener, micProblem, playTone } from './audio.js';
 import { ALL_KEYS, keyInfo, TUNINGS, midiHz, midiName, nearestString } from './dsp.js';
 
 export function toolsView(root) {
-  const metro = new Metronome();
+  const metro = new Metronome(), noMic = micProblem();
   metro.bpm = Number(local('metro.bpm')) || 100; metro.beats = Number(local('metro.beats')) || 4;
   let tuner = null, listener = null;
 
@@ -65,7 +65,7 @@ export function toolsView(root) {
   // ----- tempo & key finder -----
   const fBpm = h('b', {}, '–'), fKey = h('b', {}, '–'), fNote = h('p', { class: 'muted small', style: 'margin:8px 0 0' }, 'Play a song, or play along to one, for about 15 seconds.');
   const stopListener = () => { if (listener) { listener.stop(); listener = null; listenBtn.textContent = 'Listen'; } };
-  const listenBtn = h('button', { class: 'btn block', onclick: async () => {
+  const listenBtn = h('button', { class: 'btn block', disabled: !!noMic, onclick: async () => {
     if (listener) return stopListener();
     if (tuner) stopTuner();
     try {
@@ -95,17 +95,17 @@ export function toolsView(root) {
   const startKey = local('tools.key') || 'A minor';
 
   put(root, topBar('Tools', null),
-    micSupported() ? h('div', { class: 'card', id: 'tuner' }, h('h3', {}, 'Tuner'), instSeg, tuningBox,
+    h('div', { class: 'card', id: 'tuner' }, h('h3', {}, 'Tuner'), instSeg, tuningBox,
       h('div', { style: 'text-align:center;margin-top:14px' }, note, hint, hz), h('div', { class: 'cents' }, needle), h('div', { class: 'row between muted small' }, h('span', {}, 'flat'), h('span', {}, 'sharp')),
-      stringBox, tunerBtn) : null,
+      stringBox, noMic ? h('p', { class: 'small', style: 'color:var(--amber);margin:0' }, noMic + (inst === 'any' ? '' : ' You can still tap a string to hear its note and tune by ear.')) : tunerBtn),
     h('div', { class: 'card', id: 'metronome' }, h('h3', {}, 'Metronome'),
       h('div', { style: 'text-align:center' }, bpmEl, h('div', { class: 'muted small' }, 'beats per minute'), dots),
       h('div', { class: 'row' }, h('button', { class: 'btn', 'aria-label': 'Slower', onclick: () => setBpm(metro.bpm - 1) }, '−'), h('div', { class: 'grow' }, slider), h('button', { class: 'btn', 'aria-label': 'Faster', onclick: () => setBpm(metro.bpm + 1) }, '+')),
       h('div', { class: 'row', style: 'margin-top:10px' }, startBtn, h('button', { class: 'btn grow', onclick: tap }, 'Tap tempo')),
       h('div', { style: 'margin-top:12px' }, seg([[2, '2/4'], [3, '3/4'], [4, '4/4'], [6, '6/8']], metro.beats, (v) => { metro.beats = v; local('metro.beats', v); drawDots(); }))),
-    micSupported() ? h('div', { class: 'card', id: 'finder' }, h('h3', {}, 'What tempo and key is this?'),
+    h('div', { class: 'card', id: 'finder' }, h('h3', {}, 'What tempo and key is this?'),
       h('div', { class: 'stats', style: 'margin-top:0' }, h('div', {}, h('span', {}, 'Tempo'), fBpm), h('div', {}, h('span', {}, 'Key'), fKey)),
-      h('div', { class: 'row' }, h('div', { class: 'grow' }, listenBtn), useBtn), fNote) : null,
+      h('div', { class: 'row' }, h('div', { class: 'grow' }, listenBtn), useBtn), noMic ? h('p', { class: 'small', style: 'color:var(--amber);margin:8px 0 0' }, noMic) : fNote),
     h('div', { class: 'card' }, h('h3', {}, 'Chords in a key'), select(ALL_KEYS, startKey, drawKey, { 'aria-label': 'Key' }), keyBox));
   drawKey(startKey); drawTuning();
   return () => { metro.stop(); tuner?.stop(); listener?.stop(); };

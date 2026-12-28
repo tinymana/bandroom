@@ -15,6 +15,11 @@ export function audioCtx() {
 
 let activeMic = null; // only one thing listens at a time
 export function micSupported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+/** Why the microphone can't be used here, in plain words. Empty when it can. */
+export function micProblem() {
+  if (micSupported()) return '';
+  return window.isSecureContext === false ? 'The microphone only works on the secure version of this site, the one that starts with https.' : 'This browser can’t use the microphone. Open Bandroom in Safari or Chrome.';
+}
 export function recordingSupported() { return micSupported() && typeof window.MediaRecorder !== 'undefined'; }
 
 /** Opens the microphone for music (no voice processing) and hands low-rate mono PCM to listeners. */

@@ -2,7 +2,7 @@
 import * as api from './api.js';
 import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, href, go, reload, save, songById, songOptions,
   fmtTime, fmtDay, fmtBpm, fmtBytes, local, liveView, mark, topBar, ago, shareToBand, seg, put, swap } from './core.js';
-import { Session, analyzeFile, recordingSupported } from './audio.js';
+import { Session, analyzeFile, recordingSupported, micProblem } from './audio.js';
 import { ALL_KEYS } from './dsp.js';
 import { openBandSession } from './session.js';
 import { stemsCard, splitCard } from './mixer.js';
@@ -148,8 +148,8 @@ function reviewSheet(result, opts) {
 export function openRecorder(opts = {}) {
   let kind = opts.kind || 'take';
   if (!recordingSupported()) {
-    sheet("This browser can't record", () => h('div', { class: 'stack' },
-      h('p', {}, 'Open Bandroom in Safari or Chrome to record here, or upload a recording you made with another app.'),
+    sheet('Can’t record here yet', () => h('div', { class: 'stack' },
+      h('p', {}, (micProblem() || 'This browser can’t record. Open Bandroom in Safari or Chrome.') + ' You can still upload a recording you made with another app.'),
       h('button', { class: 'btn primary block', onclick: () => pickFile(opts) }, 'Upload a recording')));
     return;
   }
