@@ -1,5 +1,7 @@
 # Bandroom
 
+Live at https://recordmy.band
+
 A phone-first web app for band practice, by Tiny Mana Studios.
 
 - **Takes**: record (manually or hands-free), upload, share, loop, slow down, and leave notes at the exact second
