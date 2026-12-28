@@ -1,0 +1,52 @@
+// Talks to the Bandroom backend (Supabase: Postgres functions, storage, two edge functions).
+// The key below is the public, browser-safe one. All access rules live on the server.
+export const CONFIG = {
+  url: 'https://epvpekylasvxoipxyvku.supabase.co',
+  key: 'sb_publishable_TLoH_YF1GCoDR4ts-hPLnQ_N12xZ-YT',
+  bucket: 'bandroom',
+  maxUploadBytes: 200 * 1024 * 1024,
+};
+
+export class ApiError extends Error {
+  constructor(code, status) { super(code); this.code = code; this.status = status; }
+}
+
+const headers = () => ({ apikey: CONFIG.key, Authorization: 'Bearer ' + CONFIG.key, 'Content-Type': 'application/json' });
+
+async function post(url, body) {
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(body) }); }
+  catch { throw new ApiError('offline', 0); }
+  let data = null;
+  try { data = await res.json(); } catch { /* empty body */ }
+  if (!res.ok) throw new ApiError((data && (data.message || data.error)) || 'server_error', res.status);
+  return data;
+}
+
+/** Calls a bandroom_<name> database function. */
+export const rpc = (name, args) => post(`${CONFIG.url}/rest/v1/rpc/bandroom_${name}`, args);
+/** Calls a bandroom-<name> edge function. */
+export const fn = (name, body) => post(`${CONFIG.url}/functions/v1/bandroom-${name}`, body);
+
+export const fileUrl = (path) => `${CONFIG.url}/storage/v1/object/public/${CONFIG.bucket}/${path}`;
+
+/** Uploads a recording through a one-time link. Resolves with the stored path. */
+export async function uploadRecording(token, blob, ext, mime, onProgress) {
+  const sign = await fn('files', { action: 'sign', token, ext, size: blob.size });
+  const url = `${CONFIG.url}/storage/v1/object/upload/sign/${CONFIG.bucket}/${sign.path}?token=${encodeURIComponent(sign.upload_token)}`;
+  const file = new File([blob], 'take.' + ext, { type: mime });
+  await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.setRequestHeader('apikey', CONFIG.key);
+    xhr.setRequestHeader('x-upsert', 'false');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError(xhr.status === 413 ? 'too_big' : 'upload_failed', xhr.status)));
+    xhr.onerror = () => reject(new ApiError('offline', 0));
+    const form = new FormData();
+    form.append('cacheControl', '31536000');
+    form.append('', file);
+    xhr.send(form);
+  });
+  return sign.path;
+}
