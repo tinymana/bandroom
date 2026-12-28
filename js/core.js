@@ -2,7 +2,7 @@
 import * as api from './api.js';
 
 export const APP_NAME = 'Bandroom';
-export const S = { token: null, me: null, data: null, events: [], live: null, route: { view: 'home', id: null }, loadedAt: 0, ai: null };
+export const S = { token: null, me: null, data: null, events: [], live: null, features: {}, route: { view: 'home', id: null }, loadedAt: 0, ai: null };
 
 // ---------- DOM ----------
 export function h(tag, attrs, ...kids) {
@@ -96,6 +96,9 @@ const ERRORS = {
   ai_not_set_up: "AI ideas aren't switched on for Bandroom yet.",
   daily_limit: 'Your band has used all of today\'s AI ideas. They reset tomorrow.',
   ai_failed: "The AI didn't answer. Try again in a moment.",
+  not_yours: 'Only the person who recorded this can delete it.',
+  owner_only: 'Only the person who opened the band can do that.',
+  delete_failed: 'That didn’t delete. Try again.',
   title_required: 'Give it a name first.',
   split_not_set_up: "Splitting songs isn't switched on for Bandroom yet.",
   split_too_long: 'That one is too big to split. Keep it under 10 minutes and 60 MB.',
@@ -181,7 +184,19 @@ export async function reload() {
   S.data = data; S.events = events || []; S.live = live; S.loadedAt = Date.now();
   rememberBand({ name: data.band.name });
   listeners.forEach((f) => f());
+  loadFeatures();
   return data;
+}
+/** Which paid extras are switched on. Their buttons stay hidden otherwise. */
+let featuresAt = 0;
+async function loadFeatures() {
+  if (Date.now() - featuresAt < 600000) return;
+  if (!featuresAt) S.features = local('features') || {};
+  featuresAt = Date.now();
+  try {
+    const r = await api.fn('spark', { action: 'status', token: S.token }), next = { ai: !!r.ready, split: !!r.split };
+    if (JSON.stringify(next) !== JSON.stringify(S.features)) { S.features = next; local('features', next); listeners.forEach((f) => f()); }
+  } catch { featuresAt = 0; }
 }
 export const save = (kind, data) => api.rpc('save', { p_token: S.token, p_member: S.me.id, p_kind: kind, p_data: data });
 export const remove = (kind, id) => api.rpc('delete', { p_token: S.token, p_kind: kind, p_id: id });
@@ -237,13 +252,22 @@ export const ago = (iso) => {
 };
 
 /** Opens the phone's share sheet (group text, WhatsApp…) with a link straight to a take or idea. */
-export async function shareToBand(title, path) {
+export async function shareToBand(title, path, message) {
   const url = `${window.location.origin}${window.location.pathname}${href(path)}`;
   if (navigator.share) {
-    try { await navigator.share({ title, text: `${title} (${S.data.band.name} on Bandroom)`, url }); return; }
+    try { await navigator.share({ title, text: message || `${title} (${S.data.band.name} on Bandroom)`, url }); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it in the band chat.'); } catch { toast('Couldn’t copy the link here', true); }
+  const full = message ? `${message} ${url}` : url;
+  try { await navigator.clipboard.writeText(full); toast('Copied. Paste it in the band chat.'); }
+  catch { sheet('Copy this for the band', () => { const box = h('textarea', { readonly: true, onfocus: (e) => e.target.select() }); box.value = full; setTimeout(() => box.focus(), 50); return box; }); }
+}
+/** After something is posted: nobody gets a notification, so offer to text them. */
+export function tellBand(heading, title, path, message) {
+  setTimeout(() => sheet(heading, (close) => h('div', { class: 'stack' },
+    h('p', { class: 'muted', style: 'margin:0' }, 'Bandroom doesn’t send notifications, so text the band to make sure they see it.'),
+    h('div', { class: 'row' }, h('button', { class: 'btn grow', onclick: () => close() }, 'Not now'),
+      h('button', { class: 'btn primary grow', onclick: () => { close(); shareToBand(title, path, message); } }, icon('share'), 'Text the band')))), 90);
 }
 
 /** Checks for an open band session between full reloads, so the join banner shows up fast. */

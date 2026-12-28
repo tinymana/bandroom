@@ -28,7 +28,22 @@ export const rpc = (name, args) => post(`${CONFIG.url}/rest/v1/rpc/bandroom_${na
 /** Calls a bandroom-<name> edge function. */
 export const fn = (name, body) => post(`${CONFIG.url}/functions/v1/bandroom-${name}`, body);
 
-export const fileUrl = (path) => `${CONFIG.url}/storage/v1/object/public/${CONFIG.bucket}/${path}`;
+// Recordings are private. Band members get listening links that last 12 hours; requests made together share one call.
+const links = new Map();
+let queue = null;
+export function fileUrl(token, path) {
+  const hit = links.get(path);
+  if (hit && hit.until > Date.now()) return Promise.resolve(hit.url);
+  if (!queue || queue.token !== token) {
+    const q = (queue = { token, paths: new Set() });
+    q.done = new Promise((r) => setTimeout(r, 25)).then(() => { if (queue === q) queue = null; return fn('files', { action: 'urls', token, paths: [...q.paths] }); })
+      .then((r) => { for (const [p, u] of Object.entries(r.urls)) links.set(p, { url: `${CONFIG.url}/storage/v1${u}`, until: Date.now() + 9 * 3600e3 }); });
+  }
+  queue.paths.add(path);
+  return queue.done.then(() => { const l = links.get(path); if (!l) throw new ApiError('not_found', 404); return l.url; });
+}
+/** The same link, but it saves to the phone under a readable name. */
+export const downloadUrl = async (token, path, name) => `${await fileUrl(token, path)}&download=${encodeURIComponent(name.replace(/[^\p{L}\p{N} ._()-]+/gu, '').trim() + '.' + path.split('.').pop())}`;
 
 /** Uploads a recording through a one-time link. Resolves with the stored path. */
 export async function uploadRecording(token, blob, ext, mime, onProgress) {

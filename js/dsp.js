@@ -203,7 +203,7 @@ export class Analyzer {
       if (s > best) { best = s; bestBpm = bpm; }
     }
     const confidence = Math.max(0, Math.min(1, (best / (sum / count) - 1) / 4));
-    return { bpm: Math.round(bestBpm * 2) / 2, confidence };
+    return { bpm: Math.round(bestBpm), confidence };
   }
 
   /** Estimated key from everything heard so far. → {key, tonic, mode, confidence} or null. */
@@ -439,4 +439,51 @@ export function alignEnvelopes(ref, x, expected = 0, range = 2) {
     if (a.score > 0.12 && z.score > 0.12 && Math.abs(slope) < 0.0005) { rate = 1 / (1 + slope); offset = a.lag - slope * 30; }
   }
   return { offset, rate, score: whole.score, sure: true };
+}
+
+const isChord = (t) => CHORD_RE.test(t);
+/** The chart's first chord, as a stand-in when the song has no key set. */
+export function guessKey(text) {
+  for (const t of (text || '').split(/[\s[\]]+/)) if (isChord(t)) return t.split('/')[0];
+  return '';
+}
+
+/**
+ * Reads a chord chart for display. Each line becomes one of:
+ * {type:'section'|'text'|'chords', text}, {type:'blank'}, or {type:'pair', words:[[{chord,text}…]…]} with
+ * each chord tied to the letters it sits over, so lines can wrap on a phone without losing their place.
+ */
+export function parseChart(text) {
+  const lines = (text || '').replace(/\t/g, '    ').split('\n'), out = [];
+  const chordLine = (l) => { const t = l.trim().split(/\s+/).filter(Boolean); return t.length > 0 && t.every((x) => isChord(x) || FILLER_RE.test(x)) && t.some(isChord); };
+  const section = (l) => { const m = /^\s*\[([^\]]+)\]\s*$/.exec(l); return m && !isChord(m[1].trim()) ? m[1].trim() : null; };
+  const pair = (lyric, chords) => { // chords: [{at, name}]
+    const end = Math.max(lyric.length, ...chords.map((c) => c.at + 1)); lyric = lyric.padEnd(end);
+    const words = [], re = /\S+\s*|^\s+/g; let m;
+    const spans = []; while ((m = re.exec(lyric))) spans.push([m.index, m.index + m[0].length]);
+    // stretches of spaces that hold chords of their own (intros, held chords) become words too
+    if (!spans.length) spans.push([0, end]);
+    for (const [s, e] of spans) {
+      const cuts = [s, ...chords.map((c) => c.at).filter((p) => p > s && p < e)];
+      words.push(cuts.map((p, i) => ({ chord: chords.find((c) => c.at === p)?.name || '', text: lyric.slice(p, cuts[i + 1] ?? e) })));
+    }
+    return { type: 'pair', words };
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], sec = section(l);
+    if (!l.trim()) out.push({ type: 'blank' });
+    else if (sec) out.push({ type: 'section', text: sec });
+    else if (chordLine(l)) {
+      const next = lines[i + 1];
+      if (next && next.trim() && !chordLine(next) && !section(next) && !/\[[^\]\s]+\]/.test(next)) {
+        out.push(pair(next, [...l.matchAll(/\S+/g)].map((m) => ({ at: m.index, name: m[0] })))); i++;
+      } else out.push({ type: 'chords', text: l.trimEnd() });
+    } else {
+      const chords = []; let plain = '', last = 0;
+      for (const m of l.matchAll(/\[([^\]\s]+)\]/g)) if (isChord(m[1])) { plain += l.slice(last, m.index); chords.push({ at: plain.length, name: m[1] }); last = m.index + m[0].length; }
+      plain += l.slice(last);
+      out.push(chords.length ? pair(plain, chords) : { type: 'text', text: l });
+    }
+  }
+  return out;
 }

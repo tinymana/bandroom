@@ -1,7 +1,7 @@
 // Band session: everyone's phone records the same performance, and each one becomes a stem.
 import * as api from './api.js';
 import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, songOptions, go, reload, shareToBand, fmtTime, put, swap, ribbon } from './core.js';
-import { Capture, Take, recordingSupported, micProblem } from './audio.js';
+import { Capture, Take, recordingSupported, micProblem, micSteps } from './audio.js';
 import { storeTake } from './takes.js';
 
 const PARTS = ['Vocals', 'Guitar', 'Bass', 'Drums', 'Keys', 'Room'];
@@ -135,7 +135,7 @@ export function openBandSession(opts = {}) {
 
   draw();
   (async () => {
-    try { await capture.open(1); } catch { swap(stage, h('h2', {}, 'Bandroom can’t hear you'), h('p', { class: 'muted', style: 'max-width:22em' }, 'Allow the microphone for this site in your browser settings, then open the session again.')); return; }
+    try { await capture.open(1); } catch { swap(stage, h('h2', {}, 'Bandroom can’t hear you'), h('p', { class: 'muted', style: 'max-width:22em' }, micSteps()), h('button', { class: 'btn primary', onclick: () => { box.close(); openBandSession(opts); } }, 'Try again')); return; }
     if (closed) { capture.close(); return; }
     capture.onPcm = (pcm, peak) => { levels.push(peak); if (levels.length > 140) levels.shift(); take?.push(pcm); };
     try {

@@ -8,7 +8,7 @@ import { Analyzer, Decimator, attackEnvelope, alignEnvelopes } from './dsp.js';
 const RATE = 32000; // plenty for phone mics, and light enough to hold several stems in memory
 
 async function decode(path) {
-  const res = await fetch(api.fileUrl(path)); if (!res.ok) throw new Error('fetch');
+  const res = await fetch(await api.fileUrl(S.token, path)); if (!res.ok) throw new Error('fetch');
   const data = await res.arrayBuffer(), Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new Off(1, 1, RATE);
   return new Promise((ok, no) => { const p = ctx.decodeAudioData(data, ok, no); if (p && p.then) p.then(ok, no); });
@@ -46,7 +46,8 @@ export function splitCard(root, take, pauseMain) {
   function draw() {
     if (dead) return;
     if (take.split === 'done') { inner = stemsCard(root, take, pauseMain); return; }
-    const box = (...kids) => swap(root, h('div', { class: 'card', style: 'margin-top:20px' }, h('h3', {}, 'Backing track'), kids));
+    if (!S.features.split && !working()) { swap(root); return; }
+    const box = (...kids) => swap(root, h('details', { class: 'card', style: 'margin-top:20px', open: !!take.split }, h('summary', {}, 'Make a backing track'), h('div', { style: 'margin-top:12px' }, kids)));
     if (working()) { box(h('p', {}, 'Splitting the song into parts. This takes a few minutes, and you can leave this screen.')); timer = setTimeout(check, 8000); return; }
     box(h('p', { class: 'muted' }, 'Someone can’t make it? Split this song into vocals, drums, bass, guitar and keys, keep the missing part and mute the rest.'),
       take.split ? h('p', { class: 'small', style: 'color:#ffb3c8' }, 'The last try didn’t work. It didn’t count towards your band’s splits.') : null,

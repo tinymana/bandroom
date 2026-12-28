@@ -20,6 +20,14 @@ export function micProblem() {
   if (micSupported()) return '';
   return window.isSecureContext === false ? 'The microphone only works on the secure version of this site, the one that starts with https.' : 'This browser can’t use the microphone. Open Bandroom in Safari or Chrome.';
 }
+/** Steps to allow the microphone again in the browser this is running in. */
+export function micSteps() {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (ios && /CriOS/.test(ua)) return 'Open the iPhone Settings app, find Chrome in the list of apps, and turn on Microphone. Then come back here.';
+  if (ios) return 'Tap the page menu button in Safari’s address bar, then Website Settings, and set Microphone to Allow.';
+  if (/Android/.test(ua)) return 'Tap the icon to the left of the web address, then Permissions, and turn on Microphone.';
+  return 'Click the icon to the left of the web address and allow the microphone for this site.';
+}
 export function recordingSupported() { return micSupported() && typeof window.MediaRecorder !== 'undefined'; }
 
 /** Opens the microphone for music (no voice processing) and hands low-rate mono PCM to listeners. */

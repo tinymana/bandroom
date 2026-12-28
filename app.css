@@ -253,3 +253,18 @@ input[type=range] { width: 100%; accent-color: var(--pink); height: 34px; }
 .stem .ms[aria-pressed=true].mute { background: #4a1730; color: #ffb3c8; border-color: #7a2a4e; }
 .join-live .grow, .person .grow { flex: 1; min-width: 0; }
 .ytube { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 14px; margin-top: 12px; display: block; }
+
+.item.row { display: flex; }
+.transport .btn { flex: none; } .btn.loop { min-width: 104px; padding: 0 10px; }
+.loop-note { margin: 8px 0 0; text-align: right; }
+.mic-help { color: #ffb3c8; margin: 10px 0 0; }
+details.card > summary { font-family: var(--fun); font-weight: 600; font-size: 18px; cursor: pointer; min-height: 28px; }
+/* chord chart, reading view */
+.chart-read { background: var(--panel); border-radius: 14px; padding: 16px 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.chart-read .sect { font-family: var(--fun); font-weight: 600; color: var(--muted); font-size: 0.8em; margin: 0.2em 0 0.3em; }
+.chart-read .gap { height: 0.9em; }
+.chart-read .ch { font-family: var(--fun); font-weight: 600; color: var(--amber); white-space: pre-wrap; margin-bottom: 0.25em; }
+.chart-read .ly { margin-bottom: 0.35em; }
+.chart-read .w { display: inline-block; white-space: pre; vertical-align: bottom; }
+.chart-read .g { display: inline-block; vertical-align: bottom; }
+.chart-read .g b { display: block; font-family: var(--fun); font-weight: 600; color: var(--amber); font-size: 0.86em; padding-right: 0.35em; line-height: 1.2; }

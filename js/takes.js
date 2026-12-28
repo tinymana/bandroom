@@ -1,8 +1,8 @@
 // Takes: the list, the recorder (manual and hands-free), uploads, and the player with feedback.
 import * as api from './api.js';
 import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, href, go, reload, save, songById, songOptions,
-  fmtTime, fmtDay, fmtBpm, fmtBytes, local, liveView, mark, topBar, ago, shareToBand, seg, put, swap } from './core.js';
-import { Session, analyzeFile, recordingSupported, micProblem } from './audio.js';
+  fmtTime, fmtDay, fmtBpm, fmtBytes, local, liveView, mark, topBar, ago, shareToBand, seg, put, swap, tellBand } from './core.js';
+import { Session, analyzeFile, recordingSupported, micProblem, micSteps } from './audio.js';
 import { ALL_KEYS } from './dsp.js';
 import { openBandSession } from './session.js';
 import { stemsCard, splitCard } from './mixer.js';
@@ -113,7 +113,7 @@ function reviewSheet(result, opts) {
     const scale = (f) => { const v = Number(bpmIn.value); if (v) { bpmIn.value = state.bpm = Math.round(v * f * 2) / 2; } };
     const keys = [['', 'Not sure'], ...(result.key ? [[result.key, result.key + ' (best guess)']] : []), ...(result.keyAlt ? [[result.keyAlt, result.keyAlt + ' (same notes)']] : []), ...ALL_KEYS.filter((k) => k !== result.key && k !== result.keyAlt)];
     const progress = h('div', { class: 'bar', hidden: true }, h('i'));
-    const saveBtn = h('button', { class: 'btn primary block', onclick: doSave }, kind === 'memo' ? 'Share with the band' : 'Save and share with the band');
+    const saveBtn = h('button', { class: 'btn primary block', onclick: doSave }, kind === 'memo' ? 'Save to Ideas' : 'Save to the bandroom');
     async function doSave() {
       saveBtn.disabled = true; saveBtn.textContent = 'Uploading…'; progress.hidden = false;
       try {
@@ -124,10 +124,8 @@ function reviewSheet(result, opts) {
         close();
         if (idea) {
           go('ideas');
-          setTimeout(() => sheet('It’s in Ideas for the whole band', (shut) => h('div', { class: 'row' },
-            h('button', { class: 'btn grow', onclick: () => shut() }, 'Done'),
-            h('button', { class: 'btn primary grow', onclick: () => { shareToBand(take.title, 'ideas/' + idea.id); shut(); } }, icon('share'), 'Text it to them'))), 80);
-        } else { toast('Saved. The band can hear it now.'); go('take/' + take.id); }
+          tellBand('Saved to Ideas', take.title, 'ideas/' + idea.id, `New idea: ${take.title}. Have a listen:`);
+        } else { go('take/' + take.id); tellBand('Saved to the bandroom', take.title, 'take/' + take.id, `New take: ${take.title}. Have a listen:`); }
       } catch (e) { fail(e); saveBtn.disabled = false; saveBtn.textContent = 'Try again'; }
     }
     return h('div', { class: 'stack' },
@@ -263,7 +261,8 @@ export function openRecorder(opts = {}) {
   session.open().catch((e) => {
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
     swap(ui.stage, mark(), h('h2', {}, denied ? 'Bandroom can’t hear you' : 'No microphone found'),
-      h('p', { class: 'muted', style: 'max-width:22em' }, denied ? 'Allow the microphone for this site in your browser settings, then open the recorder again.' : 'Plug in or switch on a microphone and try again.'),
+      h('p', { class: 'muted', style: 'max-width:22em' }, denied ? micSteps() : 'Plug in or switch on a microphone and try again.'),
+      h('button', { class: 'btn primary', onclick: () => { closeSheet(); openRecorder(opts); } }, 'Try again'),
       h('button', { class: 'btn', onclick: () => { closeSheet(); pickFile(opts); } }, 'Upload a recording instead'));
   });
   return s;
@@ -276,14 +275,14 @@ export function takeView(root, id) {
   if (!base) { put(root, topBar('Take', 'takes'), h('div', { class: 'empty' }, h('strong', {}, 'This take is gone'), 'A bandmate may have deleted it.')); return cleanup; }
   put(root, topBar('', base.kind === 'memo' ? 'ideas' : 'takes'), h('p', { class: 'muted' }, 'Loading…'));
   let dead = false;
-  api.rpc('take', { p_token: S.token, p_take: id }).then((take) => { if (!dead) cleanup = build(root, take); }).catch((e) => { put(root, h('p', { class: 'muted' }, errText(e))); });
+  Promise.all([api.rpc('take', { p_token: S.token, p_take: id }), api.fileUrl(S.token, base.path)]).then(([take, url]) => { if (!dead) cleanup = build(root, take, url); }).catch((e) => { put(root, h('p', { class: 'muted' }, errText(e))); });
   return () => { dead = true; cleanup(); };
 }
 
-function build(root, take) {
+function build(root, take, url) {
   markSeen(take.id);
   const audio = new Audio();
-  audio.preload = 'metadata'; audio.src = api.fileUrl(take.path);
+  audio.preload = 'metadata'; audio.src = url;
   let comments = take.comment_list || [], loop = null, pinTime = true, speedIdx = 0;
   const SPEEDS = [1, 0.75, 0.5, 1.25];
   const dur = () => (isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number(take.duration) || 0);
@@ -293,7 +292,7 @@ function build(root, take) {
   const cur = h('span', {}, '0:00'), total = h('span', {}, fmtTime(dur()));
   const playBtn = h('button', { class: 'play', 'aria-label': 'Play', onclick: toggle }, icon('play'));
   const speedBtn = h('button', { class: 'btn sm', 'aria-label': 'Playback speed', onclick: () => { speedIdx = (speedIdx + 1) % SPEEDS.length; audio.playbackRate = SPEEDS[speedIdx]; speedBtn.textContent = SPEEDS[speedIdx] + '×'; } }, '1×');
-  const loopBtn = h('button', { class: 'btn sm', onclick: cycleLoop }, icon('loop'), h('span', {}, 'Loop'));
+  const loopBtn = h('button', { class: 'btn sm loop', onclick: cycleLoop }, icon('loop'), h('span', {}, 'Loop')), loopNote = h('p', { class: 'muted small loop-note', 'aria-live': 'polite', hidden: true });
   const commentBox = h('div', {});
   const stamp = h('button', { class: 'btn sm', type: 'button', 'aria-pressed': 'true', onclick: () => { pinTime = !pinTime; drawStamp(); } });
   const text = h('textarea', { placeholder: 'What do you hear?', rows: 1, maxlength: 2000, onfocus: () => { stampAt = audio.currentTime; drawStamp(); }, oninput: () => { text.style.height = '46px'; text.style.height = Math.min(140, text.scrollHeight) + 'px'; } });
@@ -307,7 +306,8 @@ function build(root, take) {
     if (!loop) loop = { a: t, b: null };
     else if (loop.b == null) { if (t - loop.a > 0.4) loop.b = t; else loop = null; if (loop) seek(loop.a); }
     else loop = null;
-    loopBtn.lastChild.textContent = !loop ? 'Loop' : loop.b == null ? 'Set end' : `${fmtTime(loop.a)}–${fmtTime(loop.b)} ✕`;
+    loopBtn.lastChild.textContent = !loop ? 'Loop' : loop.b == null ? 'Set end' : 'Clear';
+    loopNote.hidden = !loop; loopNote.textContent = !loop ? '' : loop.b == null ? `Loop starts at ${fmtTime(loop.a)}. Tap Set end where it should stop.` : `Looping ${fmtTime(loop.a)} to ${fmtTime(loop.b)}`;
     loopBtn.setAttribute('aria-pressed', String(!!loop)); paint();
   }
 
@@ -375,13 +375,15 @@ function build(root, take) {
     try { const fresh = await api.rpc('take', { p_token: S.token, p_take: take.id }); if (JSON.stringify(fresh.comment_list) !== JSON.stringify(comments)) { comments = fresh.comment_list; drawComments(); paint(); markSeen(take.id); } } catch { /* next time */ }
   }, 20000);
 
+  // A band session's mixer sits by the player. The offer to split a song waits below the notes.
+  const mixFirst = !!take.session_id && (!take.split || take.split === 'done');
   const stems = h('div', {}), mix = take.kind !== 'take' ? null : (take.session_id && !take.split ? stemsCard : splitCard)(stems, take, () => audio.pause());
-  const song = songById(take.song_id);
   const stats = h('div', { class: 'stats' });
   const drawStats = () => swap(stats, 
     h('button', { onclick: edit }, h('span', {}, 'Tempo'), h('b', {}, take.bpm ? fmtBpm(take.bpm) : '–')),
-    h('button', { onclick: edit }, h('span', {}, 'Key'), h('b', {}, take.key || '–')),
-    h('button', { onclick: edit }, h('span', {}, 'Song'), h('b', { style: 'font-size:19px' }, songById(take.song_id)?.title || 'None')));
+    h('button', { onclick: edit }, h('span', {}, 'Key'), h('b', {}, take.key || '–')));
+  const byline = h('p', { class: 'muted small', style: 'margin-top:4px' });
+  const drawByline = () => { const sg = songById(take.song_id); swap(byline, `${take.author || 'Someone'} · ${fmtDay(take.recorded_at)}`, sg ? [' · ', h('a', { href: href('song/' + sg.id) }, sg.title)] : take.kind === 'take' ? [' · ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); edit(); } }, 'Add to a song')] : null); };
   const titleEl = h('h1', { style: 'font-size:27px;line-height:1.15;overflow-wrap:anywhere' }, take.title);
 
   function edit() {
@@ -391,28 +393,29 @@ function build(root, take) {
       take.kind === 'take' ? field('Song', select(songOptions(), st.song_id, (v) => { st.song_id = v; })) : null,
       field('Tempo (bpm)', h('input', { type: 'number', inputmode: 'decimal', min: 20, max: 400, step: 0.5, value: st.bpm, oninput: (e) => { st.bpm = e.target.value; } })),
       field('Key', select([['', 'Not sure'], ...ALL_KEYS], st.key, (v) => { st.key = v; })),
-      h('button', { class: 'btn primary block', onclick: async () => { try { const r = await save('take', { id: take.id, ...st }); Object.assign(take, r); titleEl.textContent = take.title; drawStats(); close(); reload().catch(() => {}); } catch (e) { fail(e); } } }, 'Save changes'),
-      h('a', { class: 'btn block', href: api.fileUrl(take.path), download: take.title, target: '_blank', rel: 'noopener' }, 'Download the audio'),
-      h('button', { class: 'btn danger block', onclick: async () => {
-        if (!(await confirmSheet(`Delete this take${take.session_id ? ', its stems' : ''} and its notes for the whole band?`, 'Delete take'))) return;
-        try { await api.fn('files', { action: 'delete', token: S.token, take_id: take.id }); close(); await reload(); toast('Take deleted'); go(take.kind === 'memo' ? 'ideas' : 'takes'); } catch (e) { fail(e); }
+      h('button', { class: 'btn primary block', onclick: async () => { try { const r = await save('take', { id: take.id, ...st }); Object.assign(take, r); titleEl.textContent = take.title; drawStats(); drawByline(); close(); reload().catch(() => {}); } catch (e) { fail(e); } } }, 'Save changes'),
+      h('button', { class: 'btn block', onclick: async () => { try { window.location.assign(await api.downloadUrl(S.token, take.path, take.title)); } catch (e) { fail(e); } } }, 'Download the audio'),
+      take.member_id && take.member_id !== S.me.id ? h('p', { class: 'muted small' }, `Only ${take.author || 'the person who recorded it'} can delete this take.`) : h('button', { class: 'btn danger block', onclick: async () => {
+        if (!(await confirmSheet(`Delete this take${take.session_id ? ', its stems' : ''} and its notes for the whole band? This can’t be undone.`, 'Delete take'))) return;
+        try { await api.fn('files', { action: 'delete', token: S.token, take_id: take.id, member_id: S.me.id }); close(); await reload(); toast('Take deleted'); go(take.kind === 'memo' ? 'ideas' : 'takes'); } catch (e) { fail(e); }
       } }, 'Delete take')));
   }
 
   swap(root, 
     topBar('', take.kind === 'memo' ? 'ideas' : 'takes', h('button', { class: 'icon-btn', 'aria-label': 'Send this take to the band', onclick: () => shareToBand(take.title, 'take/' + take.id) }, icon('share')), h('button', { class: 'icon-btn', 'aria-label': 'Edit take details', onclick: edit }, icon('edit'))),
     titleEl,
-    h('p', { class: 'muted small', style: 'margin-top:4px' }, `${take.author || 'Someone'} · ${fmtDay(take.recorded_at)}`, song ? [' · ', h('a', { href: href('song/' + song.id) }, song.title)] : null),
+    byline,
     stats, canvas, h('div', { class: 'times' }, cur, total),
     h('div', { class: 'transport' }, speedBtn,
       h('button', { class: 'icon-btn', 'aria-label': 'Back 10 seconds', onclick: () => seek(audio.currentTime - 10) }, icon('back10')),
       playBtn,
       h('button', { class: 'icon-btn', 'aria-label': 'Forward 10 seconds', onclick: () => seek(audio.currentTime + 10) }, icon('fwd10')),
       loopBtn),
-    stems,
+    loopNote, mixFirst ? stems : null,
     h('h2', { class: 'sec' }, 'Notes from the band'), commentBox,
-    h('div', { class: 'composer' }, h('div', { class: 'row', style: 'align-items:flex-end' }, h('div', { class: 'grow' }, text), sendBtn), h('div', { style: 'margin-top:8px' }, stamp)));
-  drawStats(); drawComments(); drawStamp(); requestAnimationFrame(paint);
+    h('div', { class: 'composer' }, h('div', { class: 'row', style: 'align-items:flex-end' }, h('div', { class: 'grow' }, text), sendBtn), h('div', { style: 'margin-top:8px' }, stamp)),
+    mixFirst ? null : stems);
+  drawStats(); drawByline(); drawComments(); drawStamp(); requestAnimationFrame(paint);
 
   return () => { mix?.close(); audio.pause(); audio.src = ''; cancelAnimationFrame(raf); clearInterval(poll); window.removeEventListener('resize', onResize); };
 }

@@ -1,7 +1,7 @@
 // Bandroom: boot, routing, the landing page, joining a band, and the band screen.
 import * as api from './api.js';
 import { S, h, icon, toast, fail, errText, confirmSheet, field, href, go, reload, save, savedBands, rememberBand, forgetBand,
-  fmtBytes, ago, mark, topBar, sheetOpen, pollLive, put, swap } from './core.js';
+  fmtBytes, ago, mark, topBar, sheetOpen, pollLive, put, swap, sheet } from './core.js';
 import { takesView, takeView, openRecorder } from './takes.js';
 import { songsView, songView, setlistView } from './songs.js';
 import { ideasView } from './ideas.js';
@@ -12,13 +12,16 @@ import { openBandSession } from './session.js';
 const app = document.getElementById('app');
 const VIEWS = { takes: takesView, take: takeView, songs: songsView, song: songView, setlist: setlistView, ideas: ideasView, plan: planView, tools: toolsView, band: bandView, jam: jamView };
 const TABS = [['takes', 'Takes', 'takes'], ['songs', 'Songs', 'songs'], ['ideas', 'Ideas', 'ideas'], ['plan', 'Schedule', 'plan'], ['tools', 'Tools', 'tools']];
-const TAB_OF = { take: 'takes', song: 'songs', setlist: 'songs', band: 'takes', jam: 'takes' };
+const TAB_OF = { take: 'takes', song: 'songs', setlist: 'songs', band: null, jam: 'takes' };
 let cleanup = null;
 
 function parse() {
   const m = /^#\/b\/([A-Za-z0-9_-]{16,64})(?:\/([a-z]+))?(?:\/([0-9a-f-]{36}))?/.exec(location.hash);
   return m ? { token: m[1], view: VIEWS[m[2]] ? m[2] : 'takes', id: m[3] || null } : { token: null };
 }
+
+// Someone coming back goes straight to their band. The home page is one tap away on the band screen.
+if (!location.hash) { const last = savedBands().find((b) => b.memberId); if (last) history.replaceState(null, '', `#/b/${last.token}/takes`); }
 
 async function route() {
   if (cleanup) { try { cleanup(); } catch (e) { console.error(e); } cleanup = null; }
@@ -44,10 +47,10 @@ async function route() {
   S.route = r;
   document.title = `${S.data.band.name} · Bandroom`;
   const root = h('div', {});
-  const tab = TAB_OF[r.view] || r.view;
-  const showFab = ['takes', 'songs', 'song', 'ideas', 'plan'].includes(r.view);
+  const tab = r.view in TAB_OF ? TAB_OF[r.view] : r.view;
+  const showFab = ['takes', 'songs', 'ideas', 'plan'].includes(r.view);
   swap(app, h('div', { class: 'shell' }, root),
-    showFab ? h('div', { class: 'fab-wrap' }, h('div', { class: 'fab-in' }, h('button', { class: 'rec-btn', 'aria-label': 'Record', onclick: () => openRecorder(r.view === 'song' ? { songId: r.id } : {}) }, h('span')))) : null,
+    showFab ? h('div', { class: 'fab-wrap' }, h('div', { class: 'fab-in' }, h('button', { class: 'rec-btn', 'aria-label': 'Record', onclick: () => openRecorder({}) }, h('span')))) : null,
     h('nav', { class: 'nav', 'aria-label': 'Bandroom' }, h('div', { class: 'nav-in' }, TABS.map(([v, label, ic]) => h('a', { href: href(v), 'aria-current': v === tab ? 'page' : null }, icon(ic), label)))));
   try { cleanup = VIEWS[r.view](root, r.id) || null; } catch (e) { console.error(e); put(root, h('p', { class: 'muted' }, 'Something broke on this screen. Pull to refresh.')); }
 }
@@ -131,11 +134,26 @@ function bandView(root) {
   const me = S.data.members.find((m) => m.id === S.me.id) || {};
   const copy = async () => { try { await navigator.clipboard.writeText(link); toast('Invite link copied'); } catch { toast('Press and hold the link to copy it'); } };
   const share = async () => { if (navigator.share) { try { await navigator.share({ title: `${b.name} on Bandroom`, text: `Join ${b.name}’s bandroom to hear our takes:`, url: link }); } catch { /* cancelled */ } } else copy(); };
-  const rename = (kind, label, initial, extra) => h('form', { class: 'row', style: 'align-items:flex-end', onsubmit: async (e) => {
-    e.preventDefault(); const v = e.target.querySelector('input').value.trim(); if (!v) return;
-    try { const r = await save(kind, { name: v, ...(extra ? extra() : {}) }); if (kind === 'member') { S.me.name = r.name; rememberBand({ memberName: r.name }); } await reload(); toast('Saved'); } catch (err) { fail(err); }
-  } }, h('div', { class: 'grow' }, field(label, h('input', { type: 'text', value: initial, maxlength: kind === 'band' ? 60 : 40 }))), h('button', { class: 'btn' }, 'Save'));
-  const plays = h('input', { type: 'text', value: me.instrument || '', maxlength: 40, placeholder: 'Bass' });
+  const owner = S.data.members[0], mine = owner && owner.id === S.me.id; // whoever opened the band looks after it
+  const nameIn = h('input', { type: 'text', value: me.name || S.me.name, maxlength: 40 }), playsIn = h('input', { type: 'text', value: me.instrument || '', maxlength: 40, placeholder: 'Bass' }), bandIn = h('input', { type: 'text', value: b.name, maxlength: 60 });
+  const saveMe = async (e) => { e.preventDefault(); if (!nameIn.value.trim()) return toast('Add your name first'); document.activeElement?.blur(); try { const r = await save('member', { name: nameIn.value, instrument: playsIn.value }); S.me.name = r.name; rememberBand({ memberName: r.name }); await reload(); toast('Saved'); } catch (err) { fail(err); } };
+  const saveBand = async (e) => { e.preventDefault(); if (!bandIn.value.trim()) return toast('Give the band a name first'); document.activeElement?.blur(); try { await save('band', { name: bandIn.value }); await reload(); toast('Saved'); } catch (err) { fail(err); } };
+  const removeMember = async (m) => {
+    if (!(await confirmSheet(`Remove ${m.name} from ${b.name}? Their recordings and notes stay.`, 'Remove'))) return;
+    try { await api.rpc('remove_member', { p_token: S.token, p_member: S.me.id, p_target: m.id }); await reload(); route(); setTimeout(() => sheet(`${m.name} is out`, (close) => h('div', { class: 'stack' }, h('p', { style: 'margin:0' }, 'They can still come back with the old invite link. To keep them out, make a new link and send it to everyone else.'), h('div', { class: 'row' }, h('button', { class: 'btn grow', onclick: () => close() }, 'Keep the link'), h('button', { class: 'btn primary grow', onclick: () => { close(); newLink(); } }, 'Make a new link')))), 90); } catch (err) { fail(err); }
+  };
+  const newLink = async () => {
+    if (!(await confirmSheet('Make a new invite link? The old one stops working right away, so everyone else will need the new one to get back in.', 'Make a new link', false))) return;
+    try { const token = await api.rpc('new_link', { p_token: S.token, p_member: S.me.id }), old = S.token; S.token = token; rememberBand({ name: b.name, memberId: S.me.id, memberName: S.me.name }); forgetBand(old); location.hash = `#/b/${token}/band`; setTimeout(() => toast('New link ready. Send it to the band.'), 120); } catch (err) { fail(err); }
+  };
+  const deleteBand = () => sheet(`Delete ${b.name}?`, (close) => {
+    const typed = h('input', { type: 'text', autocomplete: 'off', placeholder: b.name, oninput: () => { btn.disabled = typed.value.trim().toLowerCase() !== b.name.trim().toLowerCase(); } });
+    const btn = h('button', { class: 'btn danger block', disabled: true, onclick: async () => {
+      btn.disabled = true; btn.textContent = 'Deleting…';
+      try { await api.fn('files', { action: 'delete_band', token: S.token, member_id: S.me.id }); forgetBand(S.token); close(); location.hash = '#/'; setTimeout(() => toast('Band deleted'), 120); } catch (err) { fail(err); btn.disabled = false; btn.textContent = 'Delete everything'; }
+    } }, 'Delete everything');
+    return h('div', { class: 'stack' }, h('p', { style: 'margin:0' }, `Every recording, song, idea and date is deleted for all ${S.data.members.length} ${S.data.members.length === 1 ? 'member' : 'members'}. This can’t be undone.`), field('Type the band name to confirm', typed), btn);
+  });
   const pct = Math.min(100, Math.round(b.used_bytes / b.quota_bytes * 100));
   put(root, topBar(b.name, 'takes'),
     h('div', { class: 'card' }, h('h3', {}, 'Invite the band'),
@@ -143,14 +161,16 @@ function bandView(root) {
       h('input', { type: 'text', readonly: true, value: link, 'aria-label': 'Invite link', onfocus: (e) => e.target.select() }),
       h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn primary grow', onclick: share }, icon('share'), 'Send invite'), h('button', { class: 'btn grow', onclick: copy }, 'Copy link'))),
     h('div', { class: 'card' }, h('h3', {}, 'Who’s in'),
-      h('div', { class: 'list' }, S.data.members.map((m) => h('div', { class: 'item', style: 'padding:9px 0' }, h('div', { class: 't', style: 'font-size:17px' }, m.name, m.id === S.me.id ? h('span', { class: 'muted', style: 'font-weight:400' }, ' (you)') : null),
-        h('div', { class: 'meta' }, m.instrument ? h('span', {}, m.instrument) : null, h('span', {}, 'here ' + ago(m.last_seen))))))),
-    h('div', { class: 'card stack' }, h('h3', {}, 'You'), rename('member', 'Your name', me.name || S.me.name, () => ({ instrument: plays.value })), field('What you play', plays)),
-    h('div', { class: 'card stack' }, h('h3', {}, 'The band'), rename('band', 'Band name', b.name),
+      h('div', { class: 'list' }, S.data.members.map((m) => h('div', { class: 'item row', style: 'padding:9px 0' }, h('div', { class: 'grow' }, h('div', { class: 't', style: 'font-size:17px' }, m.name, m.id === S.me.id ? h('span', { class: 'muted', style: 'font-weight:400' }, ' (you)') : null),
+        h('div', { class: 'meta' }, m.instrument ? h('span', {}, m.instrument) : null, h('span', {}, 'here ' + ago(m.last_seen)))),
+        mine && m.id !== S.me.id ? h('button', { class: 'btn quiet sm', 'aria-label': 'Remove ' + m.name, onclick: () => removeMember(m) }, 'Remove') : null)))),
+    h('form', { class: 'card stack', onsubmit: saveMe }, h('h3', {}, 'You'), field('Your name', nameIn), field('What you play', playsIn), h('button', { class: 'btn block' }, 'Save')),
+    h('div', { class: 'card stack' }, h('h3', {}, 'The band'), h('form', { class: 'row', style: 'align-items:flex-end', onsubmit: saveBand }, h('div', { class: 'grow' }, field('Band name', bandIn)), h('button', { class: 'btn' }, 'Save')),
       h('div', {}, h('div', { class: 'row between small muted', style: 'margin-bottom:6px' }, h('span', {}, 'Recording space'), h('span', {}, `${fmtBytes(b.used_bytes)} of ${fmtBytes(b.quota_bytes)}`)), h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })))),
     h('div', { class: 'row wrap', style: 'margin-top:18px' },
       h('a', { class: 'btn quiet', href: '#/' }, 'Bandroom home'),
-      h('button', { class: 'btn quiet', onclick: async () => { if (await confirmSheet('Forget this band on this device? Nothing is deleted, and the invite link gets you back in.', 'Forget', false)) { forgetBand(S.token); location.hash = '#/'; } } }, 'Leave on this device')));
+      h('button', { class: 'btn quiet', onclick: async () => { if (await confirmSheet('Forget this band on this device? Nothing is deleted, and the invite link gets you back in.', 'Forget', false)) { forgetBand(S.token); location.hash = '#/'; } } }, 'Leave on this device')),
+    mine ? h('div', { class: 'row wrap', style: 'margin-top:10px' }, h('button', { class: 'btn quiet', onclick: newLink }, 'Make a new invite link'), h('button', { class: 'btn danger', onclick: deleteBand }, 'Delete this band')) : null);
 }
 
 // A link to #/b/…/jam/<session> opens the takes list with the band session on top.

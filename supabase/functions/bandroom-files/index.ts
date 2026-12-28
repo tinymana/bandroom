@@ -1,4 +1,4 @@
-// Bandroom recordings: hands out one-time upload links and deletes files.
+// Bandroom recordings: hands out one-time upload links and expiring listening links, and deletes files.
 // The caller proves band membership with the band's invite token.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -37,9 +37,33 @@ Deno.serve(async (req: Request) => {
     return json({ path, url: data.signedUrl, upload_token: data.token });
   }
 
+  if (body.action === "urls") { // listening links, good for 12 hours
+    const mine = (Array.isArray(body.paths) ? body.paths : []).map(String).filter((p) => p.startsWith(band.storage_key + "/") && !p.includes("..")).slice(0, 300);
+    if (!mine.length) return json({ urls: {} });
+    const { data, error } = await sb.storage.from("bandroom").createSignedUrls(mine, 12 * 3600);
+    if (error) return json({ error: "sign_failed" }, 500);
+    const urls: Record<string, string> = {};
+    for (const d of data ?? []) if (d.path && d.signedUrl) urls[d.path] = d.signedUrl.slice(d.signedUrl.indexOf("/object/sign/"));
+    return json({ urls });
+  }
+
+  if (body.action === "delete_band") {
+    const { data: owner } = await sb.rpc("bandroom__owner", { p_band: band.id });
+    if (!owner || owner !== body.member_id) return json({ error: "owner_only" }, 403);
+    for (let i = 0; i < 100; i++) {
+      const { data: files } = await sb.storage.from("bandroom").list(band.storage_key, { limit: 200 });
+      if (!files?.length) break;
+      const { error } = await sb.storage.from("bandroom").remove(files.map((f) => `${band.storage_key}/${f.name}`));
+      if (error) return json({ error: "delete_failed" }, 500);
+    }
+    const { error } = await sb.from("bandroom_bands").delete().eq("id", band.id);
+    return error ? json({ error: "delete_failed" }, 500) : json({ ok: true });
+  }
+
   if (body.action === "delete") {
-    const { data: take } = await sb.from("bandroom_takes").select("id, path, kind, session_id").eq("id", String(body.take_id ?? "")).eq("band_id", band.id).maybeSingle();
+    const { data: take } = await sb.from("bandroom_takes").select("id, path, kind, session_id, member_id").eq("id", String(body.take_id ?? "")).eq("band_id", band.id).maybeSingle();
     if (!take) return json({ error: "not_found" }, 404);
+    if (take.member_id && take.member_id !== body.member_id) return json({ error: "not_yours" }, 403);
     // A session's main take goes together with the stems under it.
     let gone = [{ id: take.id, path: take.path }];
     if (take.kind === "take" && take.session_id) {

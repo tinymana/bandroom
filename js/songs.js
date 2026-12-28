@@ -1,7 +1,7 @@
 // Songs (status, key, tempo, chord chart, notes) and setlists.
 import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, href, go, reload, save, remove, songById,
   fmtBpm, STATUS, local, liveView, mark, topBar, put, swap } from './core.js';
-import { ALL_KEYS, transposeChart, transposeKey } from './dsp.js';
+import { ALL_KEYS, transposeChart, transposeKey, parseChart, guessKey } from './dsp.js';
 import { Metronome } from './audio.js';
 import { takeRow, openRecorder } from './takes.js';
 import { openAI, ideaCard } from './ideas.js';
@@ -39,7 +39,7 @@ function body(root) {
 function nameSheet(title, label, button, onSave) {
   sheet(title, (close) => {
     const input = h('input', { type: 'text', maxlength: 120, placeholder: label });
-    const submit = async (e) => { e.preventDefault(); const v = input.value.trim(); if (!v) return input.focus(); try { await onSave(v); close(); } catch (err) { fail(err); } };
+    const submit = async (e) => { e.preventDefault(); const v = input.value.trim(); if (!v) { toast('Give it a name first'); return input.focus(); } try { await onSave(v); close(); } catch (err) { fail(err); } };
     setTimeout(() => input.focus(), 50);
     return h('form', { class: 'stack', onsubmit: submit }, input, h('button', { class: 'btn primary block' }, button));
   });
@@ -67,8 +67,9 @@ export function songView(root, id) {
   const status = h('span', { class: 'muted small' }, song.updated_by ? `Last edit: ${song.updated_by}` : '');
   const auto = autosaver('song', id, status);
   const metro = new Metronome();
-  const chart = h('textarea', { class: 'chart', spellcheck: 'false', placeholder: '[Verse]\nAm      F       C       G\nWords go under the chords…', oninput: (e) => auto.set({ chart: e.target.value }) });
+  const chart = h('textarea', { class: 'chart', spellcheck: 'false', placeholder: '[Verse]\nAm      F       C       G\nWords go under the chords…', oninput: (e) => { base = null; auto.set({ chart: e.target.value }); } });
   chart.value = song.chart || '';
+  let base = null; // the chart as last typed, and how far it has been moved since
   const keySel = select([['', 'Key?'], ...ALL_KEYS], song.key, (v) => auto.set({ key: v }, true));
   const bpmIn = h('input', { type: 'number', inputmode: 'decimal', min: 20, max: 400, step: 0.5, value: song.bpm ?? '', placeholder: 'bpm', oninput: (e) => { auto.set({ bpm: e.target.value }); metro.bpm = Number(e.target.value) || metro.bpm; } });
   const click = h('button', { class: 'btn', type: 'button', 'aria-pressed': 'false', onclick: () => {
@@ -79,10 +80,26 @@ export function songView(root, id) {
   } }, 'Click');
   const shift = (n) => {
     const patch = {};
-    if (keySel.value) { keySel.value = transposeKey(keySel.value, n); patch.key = keySel.value; }
-    chart.value = patch.chart = transposeChart(chart.value, n, keySel.value);
-    auto.set(patch, true);
+    if (!base) base = { text: chart.value, key: keySel.value, by: 0 };
+    base.by = (base.by + n) % 12;
+    if (base.key) { keySel.value = base.by ? transposeKey(base.key, base.by) : base.key; patch.key = keySel.value; }
+    chart.value = patch.chart = transposeChart(base.text, base.by, keySel.value || transposeChart(guessKey(base.text), base.by, transposeKey(guessKey(base.text), base.by)));
+    auto.set(patch, true); drawChart();
   };
+  // The chart opens for reading: big, wrapping to the screen, no keyboard. Editing is a tap away.
+  let editing = !chart.value.trim(), size = Number(local('chart.size')) || 19;
+  const chartBox = h('div', { style: 'margin-top:8px' });
+  const editBtn = h('button', { class: 'btn sm', onclick: () => { editing = !editing; drawChart(); if (editing) chart.focus(); } });
+  const resize = (d) => { size = Math.max(14, Math.min(34, size + d)); local('chart.size', size); drawChart(); };
+  function drawChart() {
+    editBtn.textContent = editing ? 'Done' : 'Edit'; 
+    if (editing) { swap(chartBox, chart, h('p', { class: 'muted small', style: 'margin-top:6px' }, 'Put chords on their own line or in [brackets] and the transpose buttons will move them.')); return; }
+    swap(chartBox, h('div', { class: 'chart-read', style: `font-size:${size}px` }, parseChart(chart.value).map((l) =>
+      l.type === 'blank' ? h('div', { class: 'gap' }) : l.type === 'section' ? h('div', { class: 'sect' }, l.text)
+        : l.type === 'chords' ? h('div', { class: 'ch' }, l.text) : l.type === 'text' ? h('div', {}, l.text)
+          : h('div', { class: 'ly' }, l.words.map((w) => h('span', { class: 'w' }, w.map((g) => h('span', { class: 'g' }, h('b', {}, g.chord || '\u200b'), h('span', {}, g.text || '\u200b')))))))),
+      h('div', { class: 'row', style: 'margin-top:8px;justify-content:flex-end' }, h('button', { class: 'btn sm', 'aria-label': 'Smaller chart text', onclick: () => resize(-2) }, 'A−'), h('button', { class: 'btn sm', 'aria-label': 'Bigger chart text', onclick: () => resize(2) }, 'A+')));
+  }
   // A YouTube link in the notes plays right here, in YouTube's own player.
   const video = h('div', {}); let shown = '';
   const showVideo = (text) => {
@@ -102,21 +119,21 @@ export function songView(root, id) {
       seg(Object.entries(STATUS), song.status, (v) => auto.set({ status: v }, true)),
       h('div', { class: 'row' }, h('div', { class: 'grow' }, keySel), h('div', { style: 'width:104px' }, bpmIn), click)),
     h('div', { class: 'row between', style: 'margin-top:22px' }, h('h2', { class: 'sec', style: 'margin:0' }, 'Chord chart'),
-      h('div', { class: 'row' }, h('button', { class: 'btn sm', 'aria-label': 'Transpose down a half step', onclick: () => shift(-1) }, '♭ down'), h('button', { class: 'btn sm', 'aria-label': 'Transpose up a half step', onclick: () => shift(1) }, '♯ up'))),
-    h('div', { style: 'margin-top:8px' }, chart),
-    h('p', { class: 'muted small', style: 'margin-top:6px' }, 'Put chords on their own line or in [brackets] and the transpose buttons will move them.'),
+      h('div', { class: 'row' }, editBtn, h('button', { class: 'btn sm', 'aria-label': 'Transpose down a half step', onclick: () => shift(-1) }, '♭ down'), h('button', { class: 'btn sm', 'aria-label': 'Transpose up a half step', onclick: () => shift(1) }, '♯ up'))),
+    chartBox,
     h('h2', { class: 'sec' }, 'Notes'),
     notes, video,
     h('h2', { class: 'sec' }, 'Takes of this song'),
     takes.length ? h('div', { class: 'list' }, takes.map(takeRow)) : h('p', { class: 'muted' }, 'None yet.'),
     h('div', { class: 'row wrap', style: 'margin-top:12px' },
       h('button', { class: 'btn', onclick: () => openRecorder({ songId: id }) }, icon('mic'), 'Record a take'),
-      h('button', { class: 'btn', onclick: () => openAI({ mode: 'arrange', songId: id }) }, icon('spark'), 'Arrangement ideas')),
+      S.features.ai ? h('button', { class: 'btn', onclick: () => openAI({ mode: 'arrange', songId: id }) }, icon('spark'), 'Arrangement ideas') : null),
     ideas.length ? [h('h2', { class: 'sec' }, 'Ideas for this song'), ideas.map(ideaCard)] : null,
     h('div', { style: 'margin-top:36px' }, h('button', { class: 'btn danger', onclick: async () => {
       if (!(await confirmSheet(`Delete “${song.title}” for the whole band? Its takes are kept.`, 'Delete song'))) return;
       try { await remove('song', id); await reload(); toast('Song deleted'); go('songs'); } catch (e) { fail(e); }
     } }, 'Delete song')));
+  drawChart();
   return () => { metro.stop(); auto.flush(); };
 }
 

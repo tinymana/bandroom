@@ -1,9 +1,11 @@
 // Schedule: propose times for a practice or gig, everyone answers in / maybe / out, lock one in.
 import * as api from './api.js';
-import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, reload, fmtDay, fmtClock, liveView, mark, topBar, put, swap } from './core.js';
+import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, reload, fmtDay, fmtClock, liveView, mark, topBar, put, swap, tellBand } from './core.js';
 
 const KINDS = [['practice', 'Practice'], ['gig', 'Gig'], ['other', 'Other']];
 const LENGTHS = [['60', '1 hour'], ['90', '1½ hours'], ['120', '2 hours'], ['180', '3 hours'], ['240', '4 hours'], ['360', '6 hours']];
+// Spelled out, since a text may be read on another day than it was sent
+const dated = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const endOf = (e, slot) => new Date(new Date(slot.at).getTime() + e.duration_min * 60000);
@@ -37,7 +39,7 @@ function eventCard(e) {
     try { await api.rpc('rsvp', { p_token: S.token, p_member: S.me.id, p_event: e.id, p_slot: slot.id, p_answer: next }); reload().catch(() => {}); } catch (err) { fail(err); reload().catch(() => {}); }
   }
   async function lock(slotId) {
-    try { await api.rpc('save_event', { p_token: S.token, p_member: S.me.id, p_data: { id: e.id, confirmed_slot: slotId } }); await reload(); if (slotId) toast('Locked in'); } catch (err) { fail(err); }
+    try { await api.rpc('save_event', { p_token: S.token, p_member: S.me.id, p_data: { id: e.id, confirmed_slot: slotId } }); await reload(); if (slotId) { const s = e.slots.find((x) => x.id === slotId); tellBand('Locked in', e.title, 'plan', `${e.title} is on: ${dated(s.at)}${e.place ? ', ' + e.place : ''}.`); } } catch (err) { fail(err); }
   }
 
   const slotRow = (slot) => {
@@ -97,10 +99,13 @@ function eventSheet(existing) {
         const slots = st.slots.filter((s) => s.at && !isNaN(new Date(s.at))).map((s) => ({ id: s.id || '', at: new Date(s.at).toISOString() }));
         if (!st.title.trim()) return toast('Give it a name first');
         if (!slots.length) return toast('Pick at least one time');
-        try { await api.rpc('save_event', { p_token: S.token, p_member: S.me.id, p_data: { ...(existing ? { id: existing.id } : {}), kind: st.kind, title: st.title, place: st.place, notes: st.notes, duration_min: st.duration_min, slots } }); await reload(); close(); toast(existing ? 'Saved' : slots.length > 1 ? 'Sent to the band for a vote' : 'On the calendar'); } catch (e) { fail(e); }
+        try { await api.rpc('save_event', { p_token: S.token, p_member: S.me.id, p_data: { ...(existing ? { id: existing.id } : {}), kind: st.kind, title: st.title, place: st.place, notes: st.notes, duration_min: st.duration_min, slots } }); await reload(); close();
+          if (existing) toast('Saved');
+          else if (slots.length > 1) tellBand('The vote is open', st.title, 'plan', `Which time works for ${st.title}? Vote here:`);
+          else tellBand('It’s on the schedule', st.title, 'plan', `${st.title}: ${dated(slots[0].at)}${st.place ? ', ' + st.place : ''}. Are you in?`); } catch (e) { fail(e); }
       } }, existing ? 'Save changes' : 'Put it on the calendar');
 
-    const drawTimes = () => { if (!existing) go.textContent = st.slots.length > 1 ? 'Ask the band' : 'Put it on the calendar'; swap(times, 
+    const drawTimes = () => { if (!existing) go.textContent = st.slots.length > 1 ? 'Open the vote' : 'Put it on the calendar'; swap(times, 
       ...st.slots.map((s, i) => h('div', { class: 'row' },
         h('input', { class: 'grow', type: 'datetime-local', value: s.at, 'aria-label': 'Time option ' + (i + 1), onchange: (e) => { s.at = e.target.value; } }),
         st.slots.length > 1 ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove this time', onclick: () => { st.slots.splice(i, 1); drawTimes(); } }, icon('close')) : null)),

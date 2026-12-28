@@ -7,6 +7,12 @@ import { openRecorder } from './takes.js';
 
 const KIND = { note: 'Note', lyric: 'Lyrics', riff: 'Riff', ai: 'AI idea' };
 
+function riffPlayer(take) {
+  const a = h('audio', { controls: true, preload: 'none', style: 'width:100%;margin-bottom:8px' });
+  api.fileUrl(S.token, take.path).then((u) => { a.src = u; }).catch(() => {});
+  return a;
+}
+
 export function ideaCard(i) {
   const take = i.take_id && S.data.takes.find((t) => t.id === i.take_id);
   const song = songById(i.song_id);
@@ -17,7 +23,7 @@ export function ideaCard(i) {
       h('button', { class: 'icon-btn', style: 'margin:-10px 0', 'aria-label': 'Send this idea to the band', onclick: () => shareToBand(i.title || KIND[i.kind] || 'New idea', 'ideas/' + i.id) }, icon('share')),
       h('button', { class: 'icon-btn', style: 'margin:-10px -8px -10px 0', 'aria-label': 'Edit this idea', onclick: () => ideaSheet(i.kind, i) }, icon('edit'))),
     i.title ? h('h3', {}, i.title) : null,
-    take ? h('audio', { controls: true, preload: 'none', src: api.fileUrl(take.path), style: 'width:100%;margin-bottom:8px' }) : null,
+    take ? riffPlayer(take) : null,
     i.body ? h('div', { class: 'pre' }, i.body) : null,
     (song || take) ? h('div', { class: 'row wrap small', style: 'margin-top:10px' },
       song ? h('a', { href: href('song/' + song.id) }, 'For ' + song.title) : null,
@@ -32,9 +38,9 @@ export function ideasView(root, id) {
         h('button', { class: 'btn grow', onclick: () => ideaSheet('note') }, 'Note'),
         h('button', { class: 'btn grow', onclick: () => ideaSheet('lyric') }, 'Lyrics'),
         h('button', { class: 'btn grow', onclick: () => recordRiff() }, icon('mic'), 'Riff'),
-        h('button', { class: 'btn primary grow', onclick: () => openAI({}) }, icon('spark'), 'Ask AI')));
+        S.features.ai ? h('button', { class: 'btn primary grow', onclick: () => openAI({}) }, icon('spark'), 'Ask AI') : null));
     const ideas = S.data.ideas;
-    if (!ideas.length) { put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'Nothing here yet'), 'Hum a riff before you lose it, drop in a lyric, or ask for a chord progression to get unstuck.')); return; }
+    if (!ideas.length) { put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'Nothing here yet'), 'Hum a riff before you lose it, or drop in a lyric.')); return; }
     put(root, h('div', { style: 'margin-top:16px' }, ideas.map(ideaCard)));
   });
 }

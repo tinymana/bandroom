@@ -1,5 +1,5 @@
 // Bandroom AI ideas: asks Claude for chord, arrangement, lyric and practice suggestions.
-// Needs the ANTHROPIC_API_KEY secret; without it the app hides nothing and says how to turn it on.
+// Needs the ANTHROPIC_API_KEY secret; without it the app hides the AI buttons.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const CORS = {
@@ -30,7 +30,7 @@ Deno.serve(async (req: Request) => {
   if (!band) return json({ error: "band_not_found" }, 404);
 
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
-  if (body.action === "status") return json({ ready: Boolean(apiKey) });
+  if (body.action === "status") return json({ ready: Boolean(apiKey), split: Boolean(Deno.env.get("ELEVENLABS_API_KEY")) });
   if (!apiKey) return json({ error: "ai_not_set_up" }, 503);
 
   const mode = MODES[String(body.mode)] ? String(body.mode) : "free";
