@@ -3,6 +3,7 @@
 A phone-first web app for band practice, by Tiny Mana Studios. Mascot: Ekko the bat.
 
 - **Takes**: record (manually or hands-free), upload, share, loop, slow down, and leave notes at the exact second
+- **Band sessions**: everyone's phone records at once, then line up and mix a stem per phone
 - **Songs**: chord charts with transpose, key, tempo, status, setlists
 - **Ideas**: notes, lyrics, riff memos, AI suggestions
 - **Schedule**: propose times, vote in / maybe / out, lock one in, add to a calendar

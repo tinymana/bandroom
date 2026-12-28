@@ -2,7 +2,7 @@
 import * as api from './api.js';
 
 export const APP_NAME = 'Bandroom';
-export const S = { token: null, me: null, data: null, events: [], route: { view: 'home', id: null }, loadedAt: 0, ai: null };
+export const S = { token: null, me: null, data: null, events: [], live: null, route: { view: 'home', id: null }, loadedAt: 0, ai: null };
 
 // ---------- DOM ----------
 export function h(tag, attrs, ...kids) {
@@ -37,7 +37,7 @@ const ICONS = {
   ideas: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.500A6 6 0 0012 3z',
   plan: 'M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1zM4 10h16M8 3v4M16 3v4',
   tools: 'M12 3l6 18H6l6-18zM12 14l6-7M9 21h6', people: 'M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM21 19v-1a4 4 0 00-3-3.800M15.5 3.200a3.5 3.5 0 010 6.7',
-  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14', share: 'M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14', download: 'M12 4v12M7 11l5 5 5-5M5 20h14', share: 'M12 15V3M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6', check: 'M5 12l5 5 9-10',
   back10: 'M11 5L6 9l5 4M6 9h7a5 5 0 110 10h-2', fwd10: 'M13 5l5 4-5 4M18 9h-7a5 5 0 100 10h2', mic: 'M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3',
   spark: 'M12 3l1.8 5.200L19 10l-5.2 1.800L12 17l-1.8-5.200L5 10l5.2-1.800L12 3zM19 16l.800 2.200L22 19l-2.2.800L19 22l-.800-2.200L16 19l2.2-.800L19 16z',
@@ -168,11 +168,12 @@ let stale = false;
 export const onData = (fnc) => { listeners.add(fnc); return () => listeners.delete(fnc); };
 
 export async function reload() {
-  const [data, events] = await Promise.all([
+  const [data, events, live] = await Promise.all([
     api.rpc('state', { p_token: S.token, p_member: S.me?.id || null }),
     api.rpc('events', { p_token: S.token }),
+    api.rpc('live', { p_token: S.token }).catch(() => null),
   ]);
-  S.data = data; S.events = events || []; S.loadedAt = Date.now();
+  S.data = data; S.events = events || []; S.live = live; S.loadedAt = Date.now();
   rememberBand({ name: data.band.name });
   listeners.forEach((f) => f());
   return data;
@@ -238,4 +239,14 @@ export async function shareToBand(title, path) {
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
   try { await navigator.clipboard.writeText(url); toast('Link copied. Paste it in the band chat.'); } catch { toast('Couldn’t copy the link here', true); }
+}
+
+/** Checks for an open band session between full reloads, so the join banner shows up fast. */
+export async function pollLive() {
+  try { const live = await api.rpc('live', { p_token: S.token }); if (JSON.stringify(live) !== JSON.stringify(S.live)) { S.live = live; listeners.forEach((f) => f()); } } catch { /* next time */ }
+}
+export function ribbon(g, w) {
+  const grad = g.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, '#8873fd'); grad.addColorStop(0.52, '#f54ad8'); grad.addColorStop(1, '#feb369');
+  return grad;
 }

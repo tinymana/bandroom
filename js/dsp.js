@@ -387,3 +387,56 @@ export function nearestString(freq, strings) {
   });
   return best;
 }
+
+// ---------- lining up recordings of the same performance from different phones ----------
+const ENV_RATE = 200; // envelope frames per second
+
+/** Attack envelope (200 values a second) of mono PCM. Phones in different spots agree on attacks, not on tone. */
+export function attackEnvelope(pcm, sr) {
+  const hop = sr / ENV_RATE, n = Math.floor(pcm.length / hop), out = new Float32Array(n);
+  let prev = 0, last = 0;
+  for (let f = 0; f < n; f++) {
+    const a = Math.floor(f * hop), b = Math.floor((f + 1) * hop);
+    let e = 0;
+    for (let i = a; i < b; i++) { const d = pcm[i] - last; last = pcm[i]; e += d * d; } // the difference favours highs, where attacks live
+    const l = Math.log(1e-7 + e / (b - a));
+    out[f] = f ? Math.max(0, l - prev) : 0;
+    prev = prev * 0.6 + l * 0.4;
+  }
+  return out;
+}
+
+function bestLag(ref, x, x0, len, expected, range) {
+  const lo = Math.round((expected - range) * ENV_RATE), hi = Math.round((expected + range) * ENV_RATE), scores = new Float32Array(hi - lo + 1);
+  const mid = expected * ENV_RATE, half = range * ENV_RATE;
+  let best = -1, bestRaw = -1, at = lo;
+  for (let L = lo; L <= hi; L++) {
+    const a = Math.max(x0, -L), b = Math.min(x0 + len, x.length, ref.length - L), n = b - a;
+    if (n < ENV_RATE * 3) continue;
+    let sr = 0, sx = 0, rr = 0, xx = 0, rx = 0;
+    for (let t = a; t < b; t++) { const r = ref[t + L], v = x[t]; sr += r; sx += v; rr += r * r; xx += v * v; rx += r * v; }
+    const c = (rx - sr * sx / n) / Math.sqrt(Math.max(1e-9, (rr - sr * sr / n) * (xx - sx * sx / n)));
+    scores[L - lo] = c;
+    // Repetitive music matches a beat or a bar away almost as well, so lean towards what the clocks say.
+    const w = c > 0 ? c * (1 - 0.12 * Math.abs(L - mid) / half) : c;
+    if (w > best) { best = w; bestRaw = c; at = L; }
+  }
+  const i = at - lo, y0 = scores[i - 1] || 0, y1 = scores[i], y2 = scores[i + 1] || 0, den = y0 - 2 * y1 + y2;
+  return { lag: (at + (den ? 0.5 * (y0 - y2) / den : 0)) / ENV_RATE, score: bestRaw };
+}
+
+/**
+ * How far after `ref` recording `x` started, in seconds, starting from the phones' own clocks (`expected`).
+ * Also returns the playback rate that cancels clock drift between the two phones on long takes.
+ */
+export function alignEnvelopes(ref, x, expected = 0, range = 2) {
+  const minute = 60 * ENV_RATE, whole = bestLag(ref, x, 0, Math.min(x.length, 90 * ENV_RATE), expected, range);
+  if (whole.score < 0.12) return { offset: expected, rate: 1, score: whole.score, sure: false };
+  let rate = 1, offset = whole.lag;
+  if (x.length > 3 * minute) {
+    const a = bestLag(ref, x, 0, minute, whole.lag, 0.15), z0 = x.length - minute, z = bestLag(ref, x, z0, minute, whole.lag, 0.4);
+    const slope = (z.lag - a.lag) / (z0 / ENV_RATE);
+    if (a.score > 0.12 && z.score > 0.12 && Math.abs(slope) < 0.0005) { rate = 1 / (1 + slope); offset = a.lag - slope * 30; }
+  }
+  return { offset, rate, score: whole.score, sure: true };
+}

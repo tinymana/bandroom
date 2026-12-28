@@ -20,10 +20,10 @@ export function recordingSupported() { return micSupported() && typeof window.Me
 /** Opens the microphone for music (no voice processing) and hands low-rate mono PCM to listeners. */
 export class Capture {
   constructor() { this.onPcm = null; this.level = 0; this.sr = 11025; this.stream = null; }
-  async open() {
+  async open(channels = 2) {
     if (activeMic) activeMic.close();
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: channels } },
     });
     activeMic = this;
     const ctx = (this.ctx = audioCtx());
@@ -77,13 +77,15 @@ function pickMime() {
 const extFor = (mime) => (mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm');
 
 /** One recording in progress: the encoded audio plus its analysis. */
-class Take {
+export class Take {
   constructor(capture) {
+    this.startedAt = Date.now();
     this.mime = pickMime();
     this.rec = new MediaRecorder(capture.stream, { ...(this.mime ? { mimeType: this.mime } : {}), audioBitsPerSecond: 128000 });
     this.chunks = []; this.bytes = 0;
     this.rec.ondataavailable = (e) => { if (e.data && e.data.size) { this.chunks.push(e.data); this.bytes += e.data.size; } };
     this.analyzer = new Analyzer(capture.sr);
+    this.rec.onstart = () => { this.startedAt = Date.now(); };
     this.rec.start(1000);
   }
   push(pcm) { this.analyzer.push(pcm); }

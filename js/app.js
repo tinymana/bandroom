@@ -1,17 +1,18 @@
 // Bandroom: boot, routing, the landing page, joining a band, and the band screen.
 import * as api from './api.js';
 import { S, h, icon, toast, fail, errText, confirmSheet, field, href, go, reload, save, savedBands, rememberBand, forgetBand,
-  fmtBytes, ago, ekko, topBar, sheetOpen, put, swap } from './core.js';
+  fmtBytes, ago, ekko, topBar, sheetOpen, pollLive, put, swap } from './core.js';
 import { takesView, takeView, openRecorder } from './takes.js';
 import { songsView, songView, setlistView } from './songs.js';
 import { ideasView } from './ideas.js';
 import { planView } from './plan.js';
 import { toolsView } from './tools.js';
+import { openBandSession } from './session.js';
 
 const app = document.getElementById('app');
-const VIEWS = { takes: takesView, take: takeView, songs: songsView, song: songView, setlist: setlistView, ideas: ideasView, plan: planView, tools: toolsView, band: bandView };
+const VIEWS = { takes: takesView, take: takeView, songs: songsView, song: songView, setlist: setlistView, ideas: ideasView, plan: planView, tools: toolsView, band: bandView, jam: jamView };
 const TABS = [['takes', 'Takes', 'takes'], ['songs', 'Songs', 'songs'], ['ideas', 'Ideas', 'ideas'], ['plan', 'Schedule', 'plan'], ['tools', 'Tools', 'tools']];
-const TAB_OF = { take: 'takes', song: 'songs', setlist: 'songs', band: 'takes' };
+const TAB_OF = { take: 'takes', song: 'songs', setlist: 'songs', band: 'takes', jam: 'takes' };
 let cleanup = null;
 
 function parse() {
@@ -83,11 +84,12 @@ function landing() {
         h('p', {}, 'Bandroom records your practice, shares every take with the band, and keeps your songs, ideas and next rehearsal in one place. No accounts. One link for everyone.'),
         h('a', { class: 'btn primary', href: '#start', onclick: (e) => { e.preventDefault(); document.getElementById('start').scrollIntoView({ behavior: 'smooth' }); } }, 'Open your bandroom'))),
     feature('recording', 'Set the phone down and play', 'Tap once. Ekko starts recording when the band comes in and stops when you stop, so every song lands as its own take. She works out the tempo and key while you play.'),
-    feature('couch', 'Everyone hears it on the ride home', 'Takes show up for the whole band the moment they’re saved. One invite link gets a bandmate in. No sign-ups, no passwords.', true),
-    feature('feedback', 'Say it at the exact second', 'Tap the spot where the chorus rushes and leave a note right there. Loop the tricky bar, slow it to half speed, and work it out.'),
-    feature('table', 'Songs, setlists and half-finished ideas', 'Hum a riff and send it to the band in seconds. Keep chord charts that transpose in a tap, lyrics, and a setlist for Friday.', true),
-    feature('stage', 'Find a night that works', 'Throw out a few times. Everyone taps in, maybe or out, and you lock one in. Practices and gigs go straight into your calendar.'),
-    feature('listening', 'A tuner and a click, always in reach', 'Tune your guitar or bass, tap in a tempo, look up the chords for any key, and find out the tempo and key of whatever’s playing.', true),
+    feature('basement', 'Every phone is a mic', 'Open a band session and everyone’s phone records at once, one by the drums, one by the amp, one by the singer. Bandroom lines them up and gives you a stem for each, ready to mix.', true),
+    feature('couch', 'Everyone hears it on the ride home', 'Takes show up for the whole band the moment they’re saved. One invite link gets a bandmate in. No sign-ups, no passwords.'),
+    feature('feedback', 'Say it at the exact second', 'Tap the spot where the chorus rushes and leave a note right there. Loop the tricky bar, slow it to half speed, and work it out.', true),
+    feature('table', 'Songs, setlists and half-finished ideas', 'Hum a riff and send it to the band in seconds. Keep chord charts that transpose in a tap, lyrics, and a setlist for Friday.'),
+    feature('stage', 'Find a night that works', 'Throw out a few times. Everyone taps in, maybe or out, and you lock one in. Practices and gigs go straight into your calendar.', true),
+    feature('listening', 'A tuner and a click, always in reach', 'Tune your guitar or bass, tap in a tempo, look up the chords for any key, and find out the tempo and key of whatever’s playing.'),
     h('section', { class: 'start', id: 'start' },
       h('img', { class: 'ekko bob', src: 'img/ekko.webp', alt: 'Ekko the bat, Bandroom’s mascot', width: 520, height: 547 }),
       h('h2', {}, 'Open your bandroom'), h('p', { class: 'muted' }, 'Takes ten seconds. Then send the invite link to the band.'),
@@ -152,8 +154,12 @@ function bandView(root) {
       h('button', { class: 'btn quiet', onclick: async () => { if (await confirmSheet('Forget this band on this device? Nothing is deleted, and the invite link gets you back in.', 'Forget', false)) { forgetBand(S.token); location.hash = '#/'; } } }, 'Leave on this device')));
 }
 
+// A link to #/b/…/jam/<session> opens the takes list with the band session on top.
+function jamView(root, id) { const stop = takesView(root); setTimeout(() => openBandSession(id ? { sessionId: id } : {}), 0); return stop; }
+
 // ---------- go ----------
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.me && S.data && Date.now() - S.loadedAt > 20000) reload().catch(() => {}); });
 setInterval(() => { if (!document.hidden && S.token && S.me && S.data && !sheetOpen() && Date.now() - S.loadedAt > 40000) reload().catch(() => {}); }, 15000);
+setInterval(() => { if (!document.hidden && S.token && S.me && S.data && S.route.view === 'takes' && !sheetOpen()) pollLive(); }, 5000);
 route();

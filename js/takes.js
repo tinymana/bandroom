@@ -4,6 +4,8 @@ import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, h
   fmtTime, fmtDay, fmtBpm, fmtBytes, local, liveView, ekko, topBar, ago, shareToBand, seg, put, swap } from './core.js';
 import { Session, analyzeFile, recordingSupported } from './audio.js';
 import { ALL_KEYS } from './dsp.js';
+import { openBandSession } from './session.js';
+import { stemsCard } from './mixer.js';
 
 const shortDate = () => new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const seenMap = () => local('seen.' + S.token) || {};
@@ -38,6 +40,8 @@ export function takesView(root) {
         h('button', { class: 'icon-btn', 'aria-label': 'Upload a recording', onclick: () => pickFile({}) }, icon('upload')),
         h('a', { class: 'icon-btn', href: href('band'), 'aria-label': 'Band and invite link' }, icon('people'))),
       next ? h('a', { class: 'next-up', href: href('plan') }, h('span', { class: 'muted small' }, 'Next up'), h('br'), h('b', {}, next.title), ` · ${fmtDay(next.at)}, ${new Date(next.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`) : null);
+    if (S.live) put(root, h('button', { class: 'join-live', onclick: () => openBandSession({ sessionId: S.live.id }) }, h('img', { src: 'img/ekko-head.webp', alt: '' }),
+      h('span', { class: 'grow' }, h('b', {}, S.live.status === 'recording' ? 'The band is recording' : 'Band session is open'), h('span', { class: 'small' }, S.live.people.join(', '))), h('span', { class: 'chip gig' }, 'Join')));
     if (!takes.length) {
       put(root, h('div', { class: 'empty' }, ekko('bob'), h('strong', {}, 'No takes yet'),
         'Hit the red button at practice and Ekko will catch it. Or upload a recording you already have.'));
@@ -67,7 +71,7 @@ export function nextEvent() {
 }
 
 // ---------- saving a recording ----------
-async function storeTake(result, meta, onProgress) {
+export async function storeTake(result, meta, onProgress) {
   const path = await api.uploadRecording(S.token, result.blob, result.ext, result.mime, onProgress);
   return save('take_new', {
     path, kind: meta.kind || 'take', title: meta.title, song_id: meta.song_id || '', mime: result.mime,
@@ -202,6 +206,7 @@ export function openRecorder(opts = {}) {
         h('button', { class: 'rec-btn', style: 'width:96px;height:96px', 'aria-label': on ? 'Start listening' : 'Start recording', onclick: () => (on ? session.arm() : session.start()) }, h('span', { style: 'width:32px;height:32px' })),
         h('p', { class: 'muted', style: 'max-width:20em' }, on ? 'Tap once, then set the phone down. Ekko starts recording when you play.' : kind === 'memo' ? 'Hum it, strum it, say it. It goes to the band’s Ideas.' : 'Tap to start recording.'),
         kind === 'take' ? h('label', { class: 'switch' }, hands, h('span', {}, h('b', {}, 'Hands-free'), h('span', { class: 'muted small' }, 'Starts when you play, stops when you stop, and saves every song as its own take.'))) : null,
+        kind === 'take' ? h('button', { class: 'btn', style: 'width:min(92vw,420px)', onclick: () => { closeSheet(); openBandSession({ songId: opts.songId }); } }, icon('people'), 'Record together, one stem per phone') : null,
         sessionList());
     } else if (st === 'armed') {
       swap(stage, ekkoBox, h('h2', { style: 'font-size:28px' }, 'Ekko’s all ears'), h('p', { class: 'muted' }, 'Start playing. Recording starts by itself.'), meter,
@@ -370,6 +375,7 @@ function build(root, take) {
     try { const fresh = await api.rpc('take', { p_token: S.token, p_take: take.id }); if (JSON.stringify(fresh.comment_list) !== JSON.stringify(comments)) { comments = fresh.comment_list; drawComments(); paint(); markSeen(take.id); } } catch { /* next time */ }
   }, 20000);
 
+  const stems = h('div', {}), mix = take.session_id && take.kind === 'take' ? stemsCard(stems, take, () => audio.pause()) : null;
   const song = songById(take.song_id);
   const stats = h('div', { class: 'stats' });
   const drawStats = () => swap(stats, 
@@ -388,7 +394,7 @@ function build(root, take) {
       h('button', { class: 'btn primary block', onclick: async () => { try { const r = await save('take', { id: take.id, ...st }); Object.assign(take, r); titleEl.textContent = take.title; drawStats(); close(); reload().catch(() => {}); } catch (e) { fail(e); } } }, 'Save changes'),
       h('a', { class: 'btn block', href: api.fileUrl(take.path), download: take.title, target: '_blank', rel: 'noopener' }, 'Download the audio'),
       h('button', { class: 'btn danger block', onclick: async () => {
-        if (!(await confirmSheet('Delete this take and its notes for the whole band?', 'Delete take'))) return;
+        if (!(await confirmSheet(`Delete this take${take.session_id ? ', its stems' : ''} and its notes for the whole band?`, 'Delete take'))) return;
         try { await api.fn('files', { action: 'delete', token: S.token, take_id: take.id }); close(); await reload(); toast('Take deleted'); go(take.kind === 'memo' ? 'ideas' : 'takes'); } catch (e) { fail(e); }
       } }, 'Delete take')));
   }
@@ -403,9 +409,10 @@ function build(root, take) {
       playBtn,
       h('button', { class: 'icon-btn', 'aria-label': 'Forward 10 seconds', onclick: () => seek(audio.currentTime + 10) }, icon('fwd10')),
       loopBtn),
+    stems,
     h('h2', { class: 'sec' }, 'Notes from the band'), commentBox,
     h('div', { class: 'composer' }, h('div', { class: 'row', style: 'align-items:flex-end' }, h('div', { class: 'grow' }, text), sendBtn), h('div', { style: 'margin-top:8px' }, stamp)));
   drawStats(); drawComments(); drawStamp(); requestAnimationFrame(paint);
 
-  return () => { audio.pause(); audio.src = ''; cancelAnimationFrame(raf); clearInterval(poll); window.removeEventListener('resize', onResize); };
+  return () => { mix?.close(); audio.pause(); audio.src = ''; cancelAnimationFrame(raf); clearInterval(poll); window.removeEventListener('resize', onResize); };
 }

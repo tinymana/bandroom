@@ -38,10 +38,16 @@ Deno.serve(async (req: Request) => {
   }
 
   if (body.action === "delete") {
-    const { data: take } = await sb.from("bandroom_takes").select("id, path").eq("id", String(body.take_id ?? "")).eq("band_id", band.id).maybeSingle();
+    const { data: take } = await sb.from("bandroom_takes").select("id, path, kind, session_id").eq("id", String(body.take_id ?? "")).eq("band_id", band.id).maybeSingle();
     if (!take) return json({ error: "not_found" }, 404);
-    await sb.storage.from("bandroom").remove([take.path]);
-    const { error } = await sb.from("bandroom_takes").delete().eq("id", take.id);
+    // A session's main take goes together with the stems under it.
+    let gone = [{ id: take.id, path: take.path }];
+    if (take.kind === "take" && take.session_id) {
+      const { data: stems } = await sb.from("bandroom_takes").select("id, path").eq("band_id", band.id).eq("session_id", take.session_id).eq("kind", "stem");
+      gone = gone.concat(stems ?? []);
+    }
+    await sb.storage.from("bandroom").remove(gone.map((g) => g.path));
+    const { error } = await sb.from("bandroom_takes").delete().in("id", gone.map((g) => g.id));
     if (error) return json({ error: "delete_failed" }, 500);
     return json({ ok: true });
   }
