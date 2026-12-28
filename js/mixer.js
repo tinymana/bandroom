@@ -16,6 +16,10 @@ async function decode(path) {
 
 /** Works out where each stem sits against the first one. Sets start (≥ 0 on a shared timeline) and rate. */
 export function lineUp(stems) {
+  if (stems.every((s) => s.kind === 'stem')) { // parts of one split song already start together
+    stems.forEach((s) => { s.start = 0; s.rate = 1; s.sure = true; });
+    return Math.max(...stems.map((s) => s.buffer.duration));
+  }
   const env = stems.map((s) => { const f = Math.round(RATE / 11025); return attackEnvelope(new Decimator(f).process(s.buffer.getChannelData(0)), RATE / f); });
   stems.forEach((s, i) => {
     if (!i) { s.offset = 0; s.rate = 1; s.sure = true; return; }
@@ -27,6 +31,39 @@ export function lineUp(stems) {
   const first = Math.min(...stems.map((s) => s.offset));
   stems.forEach((s) => { s.start = s.offset - first; });
   return Math.max(...stems.map((s) => s.start + s.buffer.duration / s.rate));
+}
+
+function outline(buffer, count = 300) {
+  const d = buffer.getChannelData(0), step = Math.floor(d.length / count) || 1, out = [];
+  for (let i = 0; i < count; i++) { let m = 0; for (let k = i * step; k < (i + 1) * step && k < d.length; k += 4) { const a = Math.abs(d[k]); if (a > m) m = a; } out.push(Math.min(100, Math.round(m * 100))); }
+  return out;
+}
+
+/** Offers to split an uploaded song into parts, follows the job, then shows the mixer. */
+export function splitCard(root, take, pauseMain) {
+  let dead = false, timer = null, inner = null;
+  const working = () => take.split === 'working' && Date.now() - new Date(take.split_at || Date.now()).getTime() < 8 * 60000;
+  function draw() {
+    if (dead) return;
+    if (take.split === 'done') { inner = stemsCard(root, take, pauseMain); return; }
+    const box = (...kids) => swap(root, h('div', { class: 'card', style: 'margin-top:20px' }, h('h3', {}, 'Backing track'), kids));
+    if (working()) { box(h('p', {}, 'Splitting the song into parts. This takes a few minutes, and you can leave this screen.')); timer = setTimeout(check, 8000); return; }
+    box(h('p', { class: 'muted' }, 'Someone can’t make it? Split this song into vocals, drums, bass, guitar and keys, keep the missing part and mute the rest.'),
+      take.split ? h('p', { class: 'small', style: 'color:#ffb3c8' }, 'The last try didn’t work. It didn’t count towards your band’s splits.') : null,
+      h('button', { class: 'btn block', onclick: start }, take.split ? 'Try again' : 'Split into parts'),
+      h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Works best on finished songs, not room recordings. 5 a month per band. Only split music you have the rights to use.'));
+  }
+  async function start(e) {
+    const b = e.currentTarget; b.disabled = true;
+    try { await api.fn('split', { token: S.token, take_id: take.id }); take.split = 'working'; take.split_at = new Date().toISOString(); draw(); }
+    catch (err) { if (err.code === 'split_working') { take.split = 'working'; take.split_at = new Date().toISOString(); draw(); } else { toast(errText(err), true); b.disabled = false; } }
+  }
+  async function check() {
+    try { const t = await api.rpc('take', { p_token: S.token, p_take: take.id }); Object.assign(take, { split: t.split, split_at: t.split_at, session_id: t.session_id }); } catch { /* try again shortly */ }
+    draw();
+  }
+  draw();
+  return { close: () => { dead = true; clearTimeout(timer); inner?.close(); } };
 }
 
 /** Connects all stems to a context and starts them at timeline position `from`. */
@@ -76,6 +113,7 @@ export function stemsCard(root, take, pauseMain) {
       btn.textContent = 'Lining them up…'; await new Promise((r) => setTimeout(r, 30));
       total = lineUp(stems);
       stems.forEach((s) => { s.level = () => (s.mute || (!s.solo && stems.some((x) => x.solo)) ? 0 : s.vol * s.vol * 1.25); });
+      stems.forEach((s) => { if (!s.peaks) s.peaks = outline(s.buffer); });
       loaded = true; mixer();
     } catch (e) { console.error(e); toast('Couldn’t open the stems on this device. Try again, or on a computer.', true); intro(); }
   }
@@ -143,7 +181,7 @@ export function stemsCard(root, take, pauseMain) {
           s.canvas, h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: s.vol, 'aria-label': 'Volume for ' + label(s), oninput: (e) => { s.vol = Number(e.target.value); levels(); local('mix.' + take.session_id, Object.fromEntries(stems.map((x) => [x.id, x.vol]))); } }));
       })),
       h('button', { class: 'btn block', style: 'margin-top:12px', onclick: (e) => saveMix(e.currentTarget) }, 'Save this mix'),
-      h('p', { class: 'muted small', style: 'margin:10px 0 0' }, 'Every phone hears the whole room a little, so muting a stem turns that player down rather than off.'));
+      h('p', { class: 'muted small', style: 'margin:10px 0 0' }, take.split ? 'Someone missing? Tap S on their part and play along. Learning a part? Tap M to mute it and take its place.' : 'Every phone hears the whole room a little, so muting a stem turns that player down rather than off.'));
     button(); requestAnimationFrame(paint);
   }
 

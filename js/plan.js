@@ -1,6 +1,6 @@
 // Schedule: propose times for a practice or gig, everyone answers in / maybe / out, lock one in.
 import * as api from './api.js';
-import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, reload, fmtDay, fmtClock, liveView, ekko, topBar, put, swap } from './core.js';
+import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, reload, fmtDay, fmtClock, liveView, mark, topBar, put, swap } from './core.js';
 
 const KINDS = [['practice', 'Practice'], ['gig', 'Gig'], ['other', 'Other']];
 const LENGTHS = [['60', '1 hour'], ['90', '1½ hours'], ['120', '2 hours'], ['180', '3 hours'], ['240', '4 hours'], ['360', '6 hours']];
@@ -16,7 +16,7 @@ export function planView(root) {
     const now = Date.now();
     const upcoming = S.events.filter((e) => lastSlot(e) >= now).sort((a, b) => firstSlot(a) - firstSlot(b));
     const past = S.events.filter((e) => lastSlot(e) < now).sort((a, b) => firstSlot(b) - firstSlot(a));
-    if (!upcoming.length) put(root, h('div', { class: 'empty' }, ekko('bob'), h('strong', {}, 'Nothing on the calendar'), 'Throw out a time or three. Everyone taps in, maybe or out, and you lock in the one that works.'));
+    if (!upcoming.length) put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'Nothing on the calendar'), 'Throw out a time or three. Everyone taps in, maybe or out, and you lock in the one that works.'));
     else put(root, h('div', { style: 'margin-top:16px' }, upcoming.map(eventCard)));
     if (past.length) put(root, h('h2', { class: 'sec' }, 'Earlier'), h('div', { class: 'list' }, past.slice(0, 30).map((e) => h('div', { class: 'item' }, h('div', { class: 't' }, e.title), h('div', { class: 'meta' }, h('span', {}, fmtDay(new Date(firstSlot(e)).toISOString())), e.place ? h('span', {}, e.place) : null)))));
   });

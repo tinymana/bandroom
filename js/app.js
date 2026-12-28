@@ -1,7 +1,7 @@
 // Bandroom: boot, routing, the landing page, joining a band, and the band screen.
 import * as api from './api.js';
 import { S, h, icon, toast, fail, errText, confirmSheet, field, href, go, reload, save, savedBands, rememberBand, forgetBand,
-  fmtBytes, ago, ekko, topBar, sheetOpen, pollLive, put, swap } from './core.js';
+  fmtBytes, ago, mark, topBar, sheetOpen, pollLive, put, swap } from './core.js';
 import { takesView, takeView, openRecorder } from './takes.js';
 import { songsView, songView, setlistView } from './songs.js';
 import { ideasView } from './ideas.js';
@@ -53,7 +53,7 @@ async function route() {
 }
 
 function problem(e) {
-  swap(app, h('div', { class: 'shell' }, h('div', { class: 'empty', style: 'padding-top:18vh' }, ekko(), h('strong', {}, e.code === 'band_not_found' ? 'That link doesn’t open a bandroom' : 'Can’t get in right now'), errText(e),
+  swap(app, h('div', { class: 'shell' }, h('div', { class: 'empty', style: 'padding-top:18vh' }, mark(), h('strong', {}, e.code === 'band_not_found' ? 'That link doesn’t open a bandroom' : 'Can’t get in right now'), errText(e),
     h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', onclick: () => { S.data = null; route(); } }, 'Try again'), h('a', { class: 'btn quiet', href: '#/' }, 'Bandroom home')))));
 }
 
@@ -75,7 +75,7 @@ function landing() {
   };
   const input = (prop, placeholder, max) => h('input', { type: 'text', maxlength: max, placeholder, autocomplete: 'off', oninput: (e) => { st[prop] = e.target.value; } });
   swap(app, h('div', { class: 'land' },
-    h('header', { class: 'land-top' }, h('img', { src: 'img/ekko-logo.webp', alt: 'Bandroom', width: 900, height: 611 })),
+    h('header', { class: 'land-top' }, h('img', { class: 'm', src: 'img/mark.webp', alt: '' }), h('img', { class: 'w', src: 'img/wordmark.webp', alt: 'Bandroom' })),
     bands.length ? h('div', { class: 'card', style: 'margin-bottom:18px' }, h('h3', {}, 'Your bands on this device'),
       bands.map((b) => h('a', { class: 'item row', href: `#/b/${b.token}/takes`, style: 'padding:10px 0' }, h('span', { class: 't grow' }, b.name || 'Your band'), h('span', { class: 'muted small' }, 'as ' + (b.memberName || 'you')), icon('down', 'r90')))) : null,
     h('section', { class: 'hero', style: 'background-image:url(img/hero.jpg)' },
@@ -83,7 +83,7 @@ function landing() {
         h('h1', {}, 'Hit record. Play. Hear it back together.'),
         h('p', {}, 'Bandroom records your practice, shares every take with the band, and keeps your songs, ideas and next rehearsal in one place. No accounts. One link for everyone.'),
         h('a', { class: 'btn primary', href: '#start', onclick: (e) => { e.preventDefault(); document.getElementById('start').scrollIntoView({ behavior: 'smooth' }); } }, 'Open your bandroom'))),
-    feature('recording', 'Set the phone down and play', 'Tap once. Ekko starts recording when the band comes in and stops when you stop, so every song lands as its own take. She works out the tempo and key while you play.'),
+    feature('recording', 'Set the phone down and play', 'Tap once. Bandroom starts recording when the band comes in and stops when you stop, so every song lands as its own take. It works out the tempo and key while you play.'),
     feature('basement', 'Every phone is a mic', 'Open a band session and everyone’s phone records at once, one by the drums, one by the amp, one by the singer. Bandroom lines them up and gives you a stem for each, ready to mix.', true),
     feature('couch', 'Everyone hears it on the ride home', 'Takes show up for the whole band the moment they’re saved. One invite link gets a bandmate in. No sign-ups, no passwords.'),
     feature('feedback', 'Say it at the exact second', 'Tap the spot where the chorus rushes and leave a note right there. Loop the tricky bar, slow it to half speed, and work it out.', true),
@@ -91,7 +91,6 @@ function landing() {
     feature('stage', 'Find a night that works', 'Throw out a few times. Everyone taps in, maybe or out, and you lock one in. Practices and gigs go straight into your calendar.', true),
     feature('listening', 'A tuner and a click, always in reach', 'Tune your guitar or bass, tap in a tempo, look up the chords for any key, and find out the tempo and key of whatever’s playing.'),
     h('section', { class: 'start', id: 'start' },
-      h('img', { class: 'ekko bob', src: 'img/ekko.webp', alt: 'Ekko the bat, Bandroom’s mascot', width: 520, height: 547 }),
       h('h2', {}, 'Open your bandroom'), h('p', { class: 'muted' }, 'Takes ten seconds. Then send the invite link to the band.'),
       h('form', { class: 'stack', onsubmit: submit, style: 'clear:both' },
         field('Band name', input('band', 'The Night Shift', 60)), field('Your name', input('name', 'Ian', 40)), field('What you play (optional)', input('plays', 'Guitar', 40)),
@@ -115,7 +114,7 @@ async function join() {
     } catch (e) { fail(e); }
   };
   swap(app, h('div', { class: 'shell', style: 'padding-top:8vh' },
-    ekko('bob'),
+    mark(),
     h('p', { class: 'muted', style: 'margin:0' }, 'You’re invited to'), h('h1', { style: 'font-size:38px;line-height:1.05;margin-bottom:22px;overflow-wrap:anywhere' }, peek.name),
     peek.members.length ? h('div', { class: 'card' }, h('h3', {}, 'Already in the band? Tap your name'),
       h('div', { class: 'row wrap' }, peek.members.map((m) => h('button', { class: 'btn', onclick: () => enter(m.name) }, m.name)))) : null,

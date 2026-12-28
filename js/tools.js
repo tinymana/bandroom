@@ -58,7 +58,7 @@ export function toolsView(root) {
     if (tuner) return stopTuner();
     stopListener();
     try { tuner = new Tuner(onNote, inst === 'bass'); await tuner.start(); tunerBtn.textContent = 'Stop tuner'; }
-    catch { tuner = null; toast('Ekko can’t hear you. Allow the microphone and try again.', true); }
+    catch { tuner = null; toast('Bandroom can’t hear you. Allow the microphone and try again.', true); }
   } }, 'Start tuner');
   const instSeg = seg([['guitar', 'Guitar'], ['bass', 'Bass'], ['any', 'Any note']], inst, (v) => { inst = v; tuningIdx = 0; target = null; local('tuner.inst', v); if (tuner) tuner.bass = v === 'bass'; drawTuning(); });
 
@@ -76,7 +76,7 @@ export function toolsView(root) {
         if (tempo && tempo.confidence > 0.2) useBtn.hidden = false, (useBtn._bpm = tempo.bpm);
       });
       await listener.start(); listenBtn.textContent = 'Stop listening';
-    } catch { listener = null; toast('Ekko can’t hear you. Allow the microphone and try again.', true); }
+    } catch { listener = null; toast('Bandroom can’t hear you. Allow the microphone and try again.', true); }
   } }, 'Listen');
   const useBtn = h('button', { class: 'btn sm', hidden: true, onclick: () => { setBpm(useBtn._bpm); toast('Metronome set to ' + metro.bpm); } }, 'Use this tempo');
 

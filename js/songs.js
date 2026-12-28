@@ -1,6 +1,6 @@
 // Songs (status, key, tempo, chord chart, notes) and setlists.
 import { S, h, icon, sheet, toast, fail, confirmSheet, field, select, seg, href, go, reload, save, remove, songById,
-  fmtBpm, STATUS, local, liveView, ekko, topBar, put, swap } from './core.js';
+  fmtBpm, STATUS, local, liveView, mark, topBar, put, swap } from './core.js';
 import { ALL_KEYS, transposeChart, transposeKey } from './dsp.js';
 import { Metronome } from './audio.js';
 import { takeRow, openRecorder } from './takes.js';
@@ -18,7 +18,7 @@ function body(root) {
   if (tab === 'songs') {
     put(root, h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn block', onclick: newSong }, icon('plus'), 'Add a song')));
     const songs = S.data.songs;
-    if (!songs.length) { put(root, h('div', { class: 'empty' }, ekko('bob'), h('strong', {}, 'No songs yet'), 'Add the songs you play. Each one gets a chord chart, a key and tempo, and its own pile of takes.')); return; }
+    if (!songs.length) { put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'No songs yet'), 'Add the songs you play. Each one gets a chord chart, a key and tempo, and its own pile of takes.')); return; }
     for (const st of ORDER) {
       const group = songs.filter((s) => s.status === st);
       if (!group.length) continue;
@@ -30,7 +30,7 @@ function body(root) {
     }
   } else {
     put(root, h('div', { style: 'margin-top:14px' }, h('button', { class: 'btn block', onclick: newSetlist }, icon('plus'), 'Start a setlist')));
-    if (!S.data.setlists.length) { put(root, h('div', { class: 'empty' }, ekko('bob'), h('strong', {}, 'No setlists yet'), 'Line up songs for a gig or for Thursday’s practice.')); return; }
+    if (!S.data.setlists.length) { put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'No setlists yet'), 'Line up songs for a gig or for Thursday’s practice.')); return; }
     put(root, h('div', { class: 'list' }, S.data.setlists.map((l) => h('a', { class: 'item', href: href('setlist/' + l.id) }, h('div', { class: 't' }, l.name),
       h('div', { class: 'meta' }, h('span', {}, l.song_ids.length + (l.song_ids.length === 1 ? ' song' : ' songs')))))));
   }
@@ -83,6 +83,15 @@ export function songView(root, id) {
     chart.value = patch.chart = transposeChart(chart.value, n, keySel.value);
     auto.set(patch, true);
   };
+  // A YouTube link in the notes plays right here, in YouTube's own player.
+  const video = h('div', {}); let shown = '';
+  const showVideo = (text) => {
+    const vid = /(?:youtube\.com\/(?:watch\?(?:\S*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(text || '')?.[1] || '';
+    if (vid === shown) return; shown = vid;
+    swap(video, vid ? h('iframe', { class: 'ytube', src: `https://www.youtube.com/embed/${vid}?playsinline=1&rel=0`, title: 'YouTube video for this song', allow: 'encrypted-media; picture-in-picture; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin', allowfullscreen: true }) : null);
+  };
+  const notes = h('textarea', { placeholder: 'Who starts, where it drags, what to fix. Paste a YouTube link to play along.', oninput: (e) => { auto.set({ notes: e.target.value }); showVideo(e.target.value); } });
+  notes.value = song.notes || ''; showVideo(song.notes);
   const takes = S.data.takes.filter((t) => t.song_id === id && t.kind === 'take');
   const ideas = S.data.ideas.filter((i) => i.song_id === id);
 
@@ -97,7 +106,7 @@ export function songView(root, id) {
     h('div', { style: 'margin-top:8px' }, chart),
     h('p', { class: 'muted small', style: 'margin-top:6px' }, 'Put chords on their own line or in [brackets] and the transpose buttons will move them.'),
     h('h2', { class: 'sec' }, 'Notes'),
-    (() => { const t = h('textarea', { placeholder: 'Who starts, where it drags, what to fix next time…', oninput: (e) => auto.set({ notes: e.target.value }) }); t.value = song.notes || ''; return t; })(),
+    notes, video,
     h('h2', { class: 'sec' }, 'Takes of this song'),
     takes.length ? h('div', { class: 'list' }, takes.map(takeRow)) : h('p', { class: 'muted' }, 'None yet.'),
     h('div', { class: 'row wrap', style: 'margin-top:12px' },

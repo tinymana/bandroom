@@ -1,7 +1,7 @@
 // Ideas: notes, lyrics, riff memos and AI suggestions the band decided to keep.
 import * as api from './api.js';
 import { S, h, icon, sheet, toast, fail, errText, confirmSheet, field, select, href, reload, save, remove, songById, songOptions,
-  liveView, ekko, topBar, ago, shareToBand, put, swap } from './core.js';
+  liveView, mark, topBar, ago, shareToBand, put, swap } from './core.js';
 import { ALL_KEYS } from './dsp.js';
 import { openRecorder } from './takes.js';
 
@@ -34,7 +34,7 @@ export function ideasView(root, id) {
         h('button', { class: 'btn grow', onclick: () => recordRiff() }, icon('mic'), 'Riff'),
         h('button', { class: 'btn primary grow', onclick: () => openAI({}) }, icon('spark'), 'Ask AI')));
     const ideas = S.data.ideas;
-    if (!ideas.length) { put(root, h('div', { class: 'empty' }, ekko('bob'), h('strong', {}, 'Nothing here yet'), 'Hum a riff before you lose it, drop in a lyric, or ask for a chord progression to get unstuck.')); return; }
+    if (!ideas.length) { put(root, h('div', { class: 'empty' }, mark(), h('strong', {}, 'Nothing here yet'), 'Hum a riff before you lose it, drop in a lyric, or ask for a chord progression to get unstuck.')); return; }
     put(root, h('div', { style: 'margin-top:16px' }, ideas.map(ideaCard)));
   });
 }
@@ -94,7 +94,7 @@ export function openAI(opts) {
       if (m === 'arrange') context = [`Song: ${song.title}`, song.key && `Key: ${song.key}`, song.bpm && `Tempo: ${song.bpm} bpm`, `Status: ${song.status}`, song.chart && `Chart:\n${song.chart.slice(0, 3000)}`, song.notes && `Our notes:\n${song.notes.slice(0, 1200)}`].filter(Boolean).join('\n');
       if (m === 'practice') ask = `We have ${st.minutes} minutes. ${ask}`;
       if (m === 'lyrics') context = st.lyrics.slice(0, 5000);
-      swap(out, h('p', { class: 'muted' }, 'Ekko is thinking…'));
+      swap(out, h('p', { class: 'muted' }, 'Thinking…'));
       try {
         const res = await api.fn('spark', { token: S.token, mode: m, ask, context });
         const title = m === 'arrange' ? `Arrangement ideas: ${song.title}` : MODES.find((x) => x[0] === m)[1];

@@ -120,11 +120,11 @@ export function openBandSession(opts = {}) {
       }, 80);
     } else if (phase === 'sending' || phase === 'failed') {
       live.bar = h('i', { style: `width:${Math.round(sending * 100)}%` });
-      swap(stage, h('div', { class: 'ekko-stage' }, h('img', { src: 'img/ekko.webp', alt: '' })), h('h2', { style: 'font-size:26px' }, phase === 'failed' ? 'Your stem didn’t send' : 'Sending your stem'),
+      swap(stage, h('div', { class: 'mark-stage' }, h('img', { src: 'img/mark.webp', alt: '' })), h('h2', { style: 'font-size:26px' }, phase === 'failed' ? 'Your stem didn’t send' : 'Sending your stem'),
         phase === 'failed' ? h('button', { class: 'btn primary', onclick: send }, 'Try again') : h('div', { class: 'jam' }, h('div', { class: 'bar' }, live.bar)),
         h('p', { class: 'muted small' }, 'Keep Bandroom open until it’s done.'), people);
     } else if (phase === 'sent') {
-      swap(stage, h('div', { class: 'ekko-stage' }, h('img', { src: 'img/ekko.webp', alt: '' })), h('h2', { style: 'font-size:26px' }, 'Your stem is in'), people,
+      swap(stage, h('div', { class: 'mark-stage' }, h('img', { src: 'img/mark.webp', alt: '' })), h('h2', { style: 'font-size:26px' }, 'Your stem is in'), people,
         h('button', { class: 'btn primary', onclick: async () => { box.close(); try { await reload(); } catch (e) { return fail(e); } go('take/' + mainTake); } }, 'Open the mix'),
         h('button', { class: 'btn', onclick: () => { const songId = ses.song_id; box.close(); openBandSession({ songId }); } }, 'Record another one'));
     } else if (phase === 'missed') {
@@ -135,7 +135,7 @@ export function openBandSession(opts = {}) {
 
   draw();
   (async () => {
-    try { await capture.open(1); } catch { swap(stage, h('h2', {}, 'Ekko can’t hear you'), h('p', { class: 'muted', style: 'max-width:22em' }, 'Allow the microphone for this site in your browser settings, then open the session again.')); return; }
+    try { await capture.open(1); } catch { swap(stage, h('h2', {}, 'Bandroom can’t hear you'), h('p', { class: 'muted', style: 'max-width:22em' }, 'Allow the microphone for this site in your browser settings, then open the session again.')); return; }
     if (closed) { capture.close(); return; }
     capture.onPcm = (pcm, peak) => { levels.push(peak); if (levels.length > 140) levels.shift(); take?.push(pcm); };
     try {

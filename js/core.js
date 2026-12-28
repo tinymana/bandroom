@@ -97,6 +97,11 @@ const ERRORS = {
   daily_limit: 'Your band has used all of today\'s AI ideas. They reset tomorrow.',
   ai_failed: "The AI didn't answer. Try again in a moment.",
   title_required: 'Give it a name first.',
+  split_not_set_up: "Splitting songs isn't switched on for Bandroom yet.",
+  split_too_long: 'That one is too big to split. Keep it under 10 minutes and 60 MB.',
+  split_limit: 'Your band has used its 5 splits for this month.',
+  split_busy: 'Bandroom has hit its splits for today. Try again tomorrow.',
+  split_working: 'This song is already being split. Give it a few minutes.',
   not_found: "That's gone. A bandmate may have deleted it.",
 };
 export const errText = (e) => ERRORS[e && e.code] || ERRORS[e && e.message] || 'Something went wrong. Try again.';
@@ -217,7 +222,7 @@ export function liveView(root, draw) {
     const y = window.scrollY; run(); window.scrollTo(0, y);
   });
 }
-export const ekko = (cls = '') => h('img', { class: 'ekko ' + cls, src: 'img/ekko.webp', alt: '', width: 520, height: 547 });
+export const mark = () => h('img', { class: 'mark', src: 'img/mark.webp', alt: '', width: 400, height: 400 });
 export function topBar(title, backPath, ...actions) {
   return h('div', { class: 'top' },
     backPath != null ? h('a', { class: 'icon-btn', href: href(backPath), 'aria-label': 'Back' }, icon('back')) : null,
