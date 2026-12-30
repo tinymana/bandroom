@@ -72,12 +72,18 @@ export function nextEvent() {
 
 // ---------- saving a recording ----------
 export async function storeTake(result, meta, onProgress) {
-  const path = await api.uploadRecording(S.token, result.blob, result.ext, result.mime, onProgress);
-  return save('take_new', {
-    path, kind: meta.kind || 'take', title: meta.title, song_id: meta.song_id || '', mime: result.mime,
-    duration: result.duration ?? '', bpm: meta.bpm ?? '', key: meta.key ?? '', peaks: result.peaks || null,
-    recorded_at: meta.recorded_at || new Date().toISOString(),
-  });
+  if (!result.path) result.path = await api.uploadRecording(S.token, result.blob, result.ext, result.mime, onProgress); // kept, so a retry doesn't upload twice
+  try {
+    return await save('take_new', {
+      path: result.path, kind: meta.kind || 'take', title: meta.title, song_id: meta.song_id || '', mime: result.mime,
+      duration: result.duration ?? '', bpm: meta.bpm ?? '', key: meta.key ?? '', peaks: result.peaks || null,
+      recorded_at: meta.recorded_at || new Date().toISOString(),
+    });
+  } catch (e) {
+    if (!/duplicate key/.test(e.code || '')) throw e;
+    await reload(); // an earlier try got through after all
+    return S.data.takes.find((t) => t.path === result.path);
+  }
 }
 
 const EXT_MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', webm: 'audio/webm', weba: 'audio/webm', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', aif: 'audio/aiff', aiff: 'audio/aiff', caf: 'audio/x-caf', mov: 'video/quicktime', '3gp': 'audio/3gpp' };
@@ -165,10 +171,13 @@ export function openRecorder(opts = {}) {
     ui.stage = h('div', { class: 'rec-stage' });
     return [h('div', { class: 'sheet-head' }, h('h3', {}, 'Record'),
       h('button', { class: 'icon-btn', 'aria-label': 'Close recorder', onclick: tryClose }, icon('close'))), ui.stage];
-  }, { full: true, sticky: true, onClose: () => { clearInterval(timer); session.close(); if (saved.length) reload().catch(() => {}); } });
+  }, { full: true, sticky: true, onClose: () => { clearInterval(timer); session.close(); ui.stage = null; if (saved.length) reload().catch(() => {}); } });
 
+  const unsaved = () => saved.filter((r) => !r.done).length;
+  const okToLeave = async () => !unsaved() || confirmSheet(`${unsaved() === 1 ? 'One take hasn’t' : unsaved() + ' takes haven’t'} been saved yet. Leave and lose ${unsaved() === 1 ? 'it' : 'them'}?`, 'Leave');
   async function tryClose() {
     if (session.state === 'recording' && !(await confirmSheet('Stop and throw away what you’re recording?', 'Throw away'))) return;
+    if (!(await okToLeave())) return;
     closeSheet();
   }
 
@@ -243,7 +252,7 @@ export function openRecorder(opts = {}) {
     closeSheet();
     reviewSheet(result, { ...opts, kind });
   }
-  async function finishSession() { await session.stop(); closeSheet(); if (saved.length) toast(`${saved.length} ${saved.length === 1 ? 'take' : 'takes'} saved`); }
+  async function finishSession() { await session.stop(); if (!(await okToLeave())) return; closeSheet(); if (saved.length) toast(`${saved.length} ${saved.length === 1 ? 'take' : 'takes'} saved`); }
 
   async function autoSave(result, played) {
     if (!result) { if (played > 2) toast('Skipped a short noise'); return; }
@@ -251,15 +260,21 @@ export function openRecorder(opts = {}) {
     const song = songById(opts.songId);
     const row = { title: song ? `${song.title}, take ${++count}` : `Take ${todays + ++count}, ${shortDate()}`, status: 'saving…' };
     saved.push(row); redrawList();
-    try {
-      const take = await storeTake(result, { title: row.title, song_id: opts.songId, bpm: result.bpm, key: result.key, kind: 'take' }, (p) => { row.status = Math.round(p * 100) + '%'; redrawList(); });
-      markSeen(take.id); row.status = `${fmtTime(result.duration)} ✓`;
-    } catch (e) { row.status = 'not saved'; toast(errText(e), true); }
-    redrawList();
+    const recorded_at = new Date().toISOString();
+    for (let tries = 0; ui.stage; tries++) { // nobody is watching the phone, so keep trying until it is safe
+      try {
+        const take = await storeTake(result, { title: row.title, song_id: opts.songId, bpm: result.bpm, key: result.key, kind: 'take', recorded_at }, (p) => { row.status = Math.round(p * 100) + '%'; redrawList(); });
+        row.done = true; if (take) markSeen(take.id); row.status = `${fmtTime(result.duration)} ✓`; redrawList(); return;
+      } catch (e) {
+        row.status = 'waiting to save'; redrawList(); console.warn('take not saved yet', e);
+        await new Promise((r) => setTimeout(r, Math.min(60000, 5000 * 2 ** tries)));
+      }
+    }
   }
 
   session.open().catch((e) => {
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    if (!ui.stage) return;
     swap(ui.stage, mark(), h('h2', {}, denied ? 'Bandroom can’t hear you' : 'No microphone found'),
       h('p', { class: 'muted', style: 'max-width:22em' }, denied ? micSteps() : 'Plug in or switch on a microphone and try again.'),
       h('button', { class: 'btn primary', onclick: () => { closeSheet(); openRecorder(opts); } }, 'Try again'),

@@ -268,3 +268,4 @@ details.card > summary { font-family: var(--fun); font-weight: 600; font-size: 1
 .chart-read .w { display: inline-block; white-space: pre; vertical-align: bottom; }
 .chart-read .g { display: inline-block; vertical-align: bottom; }
 .chart-read .g b { display: block; font-family: var(--fun); font-weight: 600; color: var(--amber); font-size: 0.86em; padding-right: 0.35em; line-height: 1.2; }
+.toast { width: max-content; pointer-events: none; }

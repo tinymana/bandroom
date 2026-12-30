@@ -83,7 +83,8 @@ export const STATUS = { idea: 'Idea', learning: 'Learning', tight: 'Tight', gig:
 
 // ---------- messages ----------
 const ERRORS = {
-  offline: "Can't reach Bandroom. Check your connection and try again.",
+  offline: 'You’re offline. Check your connection and try again.',
+  server_down: 'Bandroom’s server isn’t answering. It’s not your connection. Try again in a minute.',
   band_not_found: "This band link doesn't work. Ask a bandmate to send it again.",
   member_not_found: "This phone isn't in the band any more. Open the invite link again to rejoin.",
   too_many_bands: 'Too many new bands from this connection today. Try again tomorrow.',

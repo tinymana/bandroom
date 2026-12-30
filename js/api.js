@@ -13,18 +13,33 @@ export class ApiError extends Error {
 
 const headers = () => ({ apikey: CONFIG.key, Authorization: 'Bearer ' + CONFIG.key, 'Content-Type': 'application/json' });
 
-async function post(url, body) {
+// A server that times out answers without the headers browsers need, so it looks just like a lost
+// connection. The phone knows whether it is online, which tells the two apart.
+const unreachable = () => new ApiError(navigator.onLine === false ? 'offline' : 'server_down', 0);
+
+async function post(url, body, limitMs = 60000) {
   let res;
-  try { res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(body) }); }
-  catch { throw new ApiError('offline', 0); }
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limitMs);
+  try { res = await fetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(body), signal: stop.signal }); }
+  catch { throw unreachable(); }
+  finally { clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
+  if (res.status >= 500 && !(data && data.error)) throw new ApiError('server_down', res.status);
   if (!res.ok) throw new ApiError((data && (data.message || data.error)) || 'server_error', res.status);
   return data;
 }
 
 /** Calls a bandroom_<name> database function. */
-export const rpc = (name, args) => post(`${CONFIG.url}/rest/v1/rpc/bandroom_${name}`, args);
+export async function rpc(name, args) {
+  const url = `${CONFIG.url}/rest/v1/rpc/bandroom_${name}`;
+  if (!READS.has(name)) return post(url, args);
+  for (let i = 0; ; i++) { // reads are safe to repeat, so ride out a hiccup
+    try { return await post(url, args, 15000); }
+    catch (e) { if (i >= 2 || e.code !== 'server_down') throw e; await new Promise((r) => setTimeout(r, 1000 + 2000 * i)); }
+  }
+}
+const READS = new Set(['state', 'events', 'take', 'peek', 'stems']);
 /** Calls a bandroom-<name> edge function. */
 export const fn = (name, body) => post(`${CONFIG.url}/functions/v1/bandroom-${name}`, body);
 
@@ -57,7 +72,7 @@ export async function uploadRecording(token, blob, ext, mime, onProgress) {
     xhr.setRequestHeader('x-upsert', 'false');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError(xhr.status === 413 ? 'too_big' : 'upload_failed', xhr.status)));
-    xhr.onerror = () => reject(new ApiError('offline', 0));
+    xhr.onerror = () => reject(unreachable());
     const form = new FormData();
     form.append('cacheControl', '31536000');
     form.append('', file);

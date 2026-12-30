@@ -55,8 +55,13 @@ async function route() {
   try { cleanup = VIEWS[r.view](root, r.id) || null; } catch (e) { console.error(e); put(root, h('p', { class: 'muted' }, 'Something broke on this screen. Pull to refresh.')); }
 }
 
+let retryTimer = null;
 function problem(e) {
-  swap(app, h('div', { class: 'shell' }, h('div', { class: 'empty', style: 'padding-top:18vh' }, mark(), h('strong', {}, e.code === 'band_not_found' ? 'That link doesn’t open a bandroom' : 'Can’t get in right now'), errText(e),
+  clearTimeout(retryTimer);
+  const waiting = e.code === 'server_down' || e.code === 'offline';
+  if (waiting) retryTimer = setTimeout(() => { if (app.querySelector('.problem')) { S.data = null; route(); } }, 15000);
+  swap(app, h('div', { class: 'shell' }, h('div', { class: 'empty problem', style: 'padding-top:18vh' }, mark(), h('strong', {}, e.code === 'band_not_found' ? 'That link doesn’t open a bandroom' : 'Can’t get in right now'), errText(e),
+    waiting ? h('p', { style: 'margin:8px 0 0' }, 'Your recordings are safe. This page keeps trying by itself.') : null,
     h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', onclick: () => { S.data = null; route(); } }, 'Try again'), h('a', { class: 'btn quiet', href: '#/' }, 'Bandroom home')))));
 }
 
@@ -180,5 +185,5 @@ function jamView(root, id) { const stop = takesView(root); setTimeout(() => open
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && S.me && S.data && Date.now() - S.loadedAt > 20000) reload().catch(() => {}); });
 setInterval(() => { if (!document.hidden && S.token && S.me && S.data && !sheetOpen() && Date.now() - S.loadedAt > 40000) reload().catch(() => {}); }, 15000);
-setInterval(() => { if (!document.hidden && S.token && S.me && S.data && S.route.view === 'takes' && !sheetOpen()) pollLive(); }, 5000);
+setInterval(() => { if (!document.hidden && S.token && S.me && S.data && S.route.view === 'takes' && !sheetOpen()) pollLive(); }, 10000);
 route();
