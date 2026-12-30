@@ -1,8 +1,8 @@
 // Talks to the Bandroom backend (Supabase: Postgres functions, storage, two edge functions).
 // The key below is the public, browser-safe one. All access rules live on the server.
 export const CONFIG = {
-  url: 'https://epvpekylasvxoipxyvku.supabase.co',
-  key: 'sb_publishable_TLoH_YF1GCoDR4ts-hPLnQ_N12xZ-YT',
+  url: 'https://xtactydubzilthfzowxn.supabase.co',
+  key: 'sb_publishable_Hwy2almoW5Duw_lXKeBihQ_QtA_qKPx',
   bucket: 'bandroom',
   maxUploadBytes: 200 * 1024 * 1024,
 };

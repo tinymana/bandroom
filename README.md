@@ -21,7 +21,7 @@ Plain HTML, CSS and JavaScript modules with no build step. GitHub Pages serves t
 | `js/audio.js` | Microphone, recording, hands-free detection, metronome, tuner |
 | `js/api.js` | Backend calls and uploads |
 | `js/*.js` | One file per screen |
-| `supabase/` | Database migrations and edge functions (project `tiny-mana-jams`) |
+| `supabase/` | Database migrations and edge functions (project `bandroom`) |
 
 There are no accounts. A band is reached with the secret token in its invite link, so treat that link like a password.
 
